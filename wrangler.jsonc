@@ -1,0 +1,106 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "ccc-planner",
+	// Works for any Cloudflare account as is. Add a custom domain in the dashboard (see docs/running.md).
+	"workers_dev": true,
+	"preview_urls": true,
+	"main": "worker/index.ts",
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*",
+			"/-/*"
+		]
+	},
+	"d1_databases": [
+		{
+			// The code reads this database as env.DB, so keep the binding name "DB".
+			// No database_id: wrangler finds the database by name in your account.
+			"binding": "DB",
+			"database_name": "ccc-planner",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Event name, talk source, tracks and rooms: config/event.json (bundled on deploy).
+	// Optional PR previews. They don't inherit the settings above. Their database (DB) and secrets are set in the
+	// dashboard under "Previews Base", because previews can't find a database by name (see docs/running.md).
+	"previews": {
+		// Own namespace ids, so previews don't share rate limits with production.
+		"ratelimits": [
+			{
+				"name": "API_LIMITER",
+				"namespace_id": "2001",
+				"simple": {
+					"limit": 120,
+					"period": 60
+				}
+			},
+			{
+				"name": "AUTH_LIMITER",
+				"namespace_id": "2002",
+				"simple": {
+					"limit": 8,
+					"period": 60
+				}
+			},
+			{
+				"name": "WRITE_LIMITER",
+				"namespace_id": "2003",
+				"simple": {
+					"limit": 30,
+					"period": 60
+				}
+			},
+			{
+				"name": "ADMIN_LIMITER",
+				"namespace_id": "2004",
+				"simple": {
+					"limit": 10,
+					"period": 60
+				}
+			}
+		]
+	},
+	// Per-IP (IPv6: per /64) limits, per Cloudflare location. Rejected requests never reach D1.
+	"ratelimits": [
+		{
+			"name": "API_LIMITER",
+			"namespace_id": "1001",
+			"simple": {
+				"limit": 120,
+				"period": 60
+			}
+		},
+		{
+			"name": "AUTH_LIMITER",
+			"namespace_id": "1002",
+			"simple": {
+				"limit": 8,
+				"period": 60
+			}
+		},
+		// Per member: saves, sharing changes, imports.
+		{
+			"name": "WRITE_LIMITER",
+			"namespace_id": "1003",
+			"simple": {
+				"limit": 30,
+				"period": 60
+			}
+		},
+		// All admin password attempts together, from any IP.
+		{
+			"name": "ADMIN_LIMITER",
+			"namespace_id": "1004",
+			"simple": {
+				"limit": 10,
+				"period": 60
+			}
+		}
+	],
+	// Secrets (not in this file): SESSION_SECRET, ADMIN_PASSWORD. See docs/running.md.
+	"observability": {
+		"enabled": true
+	}
+}

@@ -1,0 +1,39 @@
+# CCC Planner
+
+> Plan which Chaos Communication Congress talks you and your team want to see. REST API for scripts and AI agents.
+
+Base URL: /api/v1 on the host that served this file (written as HOST below)
+Full spec: /api/v1/openapi.json on the same host
+
+## Auth
+
+Talks are public. Everything about you and your team needs your login code (XXXX-XXXX-XXXX-XXXX, shown under
+your name in the app's top bar) as a Bearer token:
+
+    curl -H "Authorization: Bearer ABCD-EFGH-JKMN-PQRS" https://HOST/api/v1/me/conflicts
+
+The code gives full access to your picks. Only give it to tools you trust.
+
+## Endpoints
+
+- GET  /talks?q=&track=&day=YYYY-MM-DD&language=&picked=true|false&scheduled=true|false&brief=1  search talks
+- GET  /talks/{id}            one talk
+- GET  /me                    who you are, number of picks and favourites
+- GET  /me/picks?brief=1      your picks, sorted by start, with `favourite_ids` (the starred subset)
+- PUT  /me/picks              {"talk_ids": [...], "favourite_ids": [...]?} replace all picks (omit favourites to keep the stars)
+- POST /me/picks              {"add": [...], "remove": [...]} change some picks
+- GET  /me/conflicts          where your picks overlap, with the teammates who picked each talk
+- GET  /me/free?day=&min=30   gaps in your day and the unpicked talks that fit
+- GET  /team                  everyone's picks (members who share them with the team)
+
+## Notes for agents
+
+- Use ?brief=1 on lists to leave out abstracts; fetch /talks/{id} for one abstract.
+- `start`/`end` are UTC; `start_local`/`end_local` are conference time. `day` is the conference
+  day: talks after midnight count to the day before.
+- Before the Fahrplan is published, talks have no times; /me/conflicts and /me/free return `scheduled: false`.
+- To resolve a conflict: GET /me/conflicts, pick which talk to keep, then POST /me/picks {"remove": [id]}.
+  Ask the user before changing picks.
+- A favourite is a picked talk the member starred (`favourite_ids`): the one to keep in a conflict. It is
+  always a subset of `talk_ids` — the server drops stars for talks that aren't picked.
+- Limits: 120 requests/min per IP and per member, 30 writes/min per member.

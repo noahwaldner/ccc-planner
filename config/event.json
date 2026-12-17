@@ -1,0 +1,44 @@
+{
+  "eventId": "40C3",
+  "eventName": "40C3",
+  "timezone": "Europe/Berlin",
+  "halfnarpUpstream": "https://halfnarp.events.ccc.de/-/talkpreferences",
+  "forwardVotes": false,
+  "tracks": {
+    "53": {
+      "name": "Security",
+      "color": "#a855f7"
+    },
+    "54": {
+      "name": "Hardware & Making",
+      "color": "#3b82f6"
+    },
+    "55": {
+      "name": "Chaos Community Creations",
+      "color": "#64748b"
+    },
+    "56": {
+      "name": "Entertainment",
+      "color": "#ec4899"
+    },
+    "57": {
+      "name": "Art & Beauty",
+      "color": "#f59e0b"
+    },
+    "58": {
+      "name": "Ethics, Society & Politics",
+      "color": "#ef4444"
+    },
+    "59": {
+      "name": "Science",
+      "color": "#06b6d4"
+    }
+  },
+  "rooms": {
+    "28": "modify",
+    "29": "access",
+    "30": "fork",
+    "31": "inspect",
+    "37": "distribute"
+  }
+}

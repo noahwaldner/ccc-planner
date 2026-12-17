@@ -1,0 +1,13 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Only for `bun run db:migrate:preview`: the database PR previews use. Never deployed.
+	"name": "ccc-planner",
+	"compatibility_date": "2026-11-01",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "ccc-planner-preview",
+			"migrations_dir": "migrations"
+		}
+	]
+}

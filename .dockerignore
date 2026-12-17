@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+dist
+data
+backups
+.wrangler
+.claude
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+*.log
+*.sqlite*
+config/*.local.json
+docs
+assets
