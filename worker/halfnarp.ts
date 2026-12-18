@@ -95,6 +95,14 @@ export const halfnarp = new Hono<AppEnv>();
  * if only the hub is down, it's the curated talks alone for a minute.
  */
 export async function loadTalkList(c: C): Promise<string | null> {
+  return (await loadTalkData(c))?.body ?? null;
+}
+
+/** Response header on the cached list: "1" when it includes the hub API's events. */
+const HUB_HEADER = "x-ccc-planner-hub";
+
+/** The talk list plus whether the hub's events are in it. */
+async function loadTalkData(c: C): Promise<{ body: string; hub: boolean } | null> {
   const upstream = c.env.HALFNARP_UPSTREAM;
   const cache = (caches as unknown as { default: Cache }).default;
   // Keyed by all sources, so changing one in event.json doesn't serve a stale merge.
@@ -102,41 +110,49 @@ export async function loadTalkList(c: C): Promise<string | null> {
   keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.HUB_API && c.env.HUB_API_TOKEN ? c.env.HUB_API : ""].join("|"));
   const cacheKey = new Request(keyUrl.toString(), { method: "GET" });
   const cached = await cache.match(cacheKey);
-  if (cached) return cached.text();
+  if (cached) return { body: await cached.text(), hub: cached.headers.get(HUB_HEADER) === "1" };
 
   const res = await fetch(upstream, { headers: { accept: "application/json" } });
   if (!res.ok) return null;
   let body = await res.text();
   let ttl = TALKS_TTL_SECONDS;
+  let hub = false;
   try {
     const curated = JSON.parse(body) as HalfnarpTalk[];
     const extras = await loadExtras(c.env, new Set(curated.map((t) => String(t.event_id))));
     if (extras.talks.length) body = JSON.stringify([...curated, ...extras.talks]);
     if (!extras.complete) ttl = PARTIAL_TTL_SECONDS;
+    hub = extras.hub;
   } catch (err) {
     console.warn("couldn't add assembly events and self-organized sessions", err);
     ttl = PARTIAL_TTL_SECONDS;
   }
   // The edge cache copy needs a public header, otherwise the Cache API refuses to store it.
   c.executionCtx.waitUntil(
-    cache.put(cacheKey, new Response(body, { headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` } })),
+    cache.put(
+      cacheKey,
+      new Response(body, {
+        headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}`, [HUB_HEADER]: hub ? "1" : "0" },
+      }),
+    ),
   );
-  return body;
+  return { body, hub };
 }
 
 /** The parsed talk list, memoised per isolate. Null if it can't be loaded and nothing is memoised. */
-let talkMemo: { talks: HalfnarpTalk[]; ids: Set<string>; curated: Set<string>; until: number } | null = null;
+let talkMemo: { talks: HalfnarpTalk[]; ids: Set<string>; curated: Set<string>; hub: boolean; until: number } | null = null;
 async function talkMemoFor(c: C) {
   if (talkMemo && talkMemo.until > Date.now()) return talkMemo;
-  const text = await loadTalkList(c);
-  if (!text) return talkMemo;
+  const data = await loadTalkData(c);
+  if (!data) return talkMemo;
   try {
-    const talks = JSON.parse(text) as HalfnarpTalk[];
+    const talks = JSON.parse(data.body) as HalfnarpTalk[];
     talkMemo = {
       talks,
       ids: new Set(talks.map((t) => String(t.event_id))),
       // Straight from halfnarp = no `kind`; merged-in events (even curated-kind ones) aren't halfnarp's.
       curated: new Set(talks.filter((t) => t.kind === undefined).map((t) => String(t.event_id))),
+      hub: data.hub,
       until: Date.now() + TALKS_TTL_SECONDS * 1000,
     };
     return talkMemo;
@@ -155,9 +171,14 @@ async function halfnarpIds(c: C, ids: TalkId[]): Promise<TalkId[]> {
   return curated ? ids.filter((id) => curated.has(String(id))) : ids;
 }
 
-/** IDs of the talks that exist this year. Null if the list can't be loaded. */
+/**
+ * IDs of the talks that exist this year, to drop unknown ones on save. Null (keep everything) if the list can't
+ * be loaded, or if it lacks the hub's events (no token, hub down): picked assembly events and self-organized
+ * sessions would otherwise look unknown and be deleted.
+ */
 async function knownTalkIds(c: C): Promise<Set<string> | null> {
-  return (await talkMemoFor(c))?.ids ?? null;
+  const memo = await talkMemoFor(c);
+  return memo?.hub ? memo.ids : null;
 }
 
 halfnarp.get("/", async (c) => {

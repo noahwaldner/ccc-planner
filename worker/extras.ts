@@ -65,32 +65,36 @@ async function hubLookup(base: string, token: string, events: HubEvent[], skip: 
 /**
  * Assembly events, self-organized sessions and lightning talks, as halfnarp-shaped talks.
  * schedule.json (public) gives the assembly-stage events; the hub API (needs HUB_API_TOKEN) everything else.
- * `complete` is false when a source failed, so the caller can cache the result for less time.
+ * `complete` is false when a source failed, so the caller can cache the result for less time. `hub` is true
+ * only when the hub API's events are in: without them, the list can't say whether a hub event id exists.
  */
-export async function loadExtras(env: Env, curatedIds: Set<string>): Promise<{ talks: HalfnarpTalk[]; complete: boolean }> {
+export async function loadExtras(
+  env: Env,
+  curatedIds: Set<string>,
+): Promise<{ talks: HalfnarpTalk[]; complete: boolean; hub: boolean }> {
   const scheduleUrl = env.SCHEDULE_UPSTREAM;
   const hubBase = env.HUB_API;
   const token = env.HUB_API_TOKEN;
-  if (!scheduleUrl) return { talks: [], complete: true };
+  if (!scheduleUrl) return { talks: [], complete: true, hub: false };
 
   let schedule: FrabSchedule;
   try {
     schedule = await fetchJson<FrabSchedule>(scheduleUrl);
   } catch (err) {
     console.warn("schedule.json failed", err);
-    return { talks: [], complete: false };
+    return { talks: [], complete: false, hub: false };
   }
   const fromSchedule = extrasFromSchedule(schedule, curatedIds);
-  if (!hubBase || !token) return { talks: fromSchedule.talks, complete: true };
+  if (!hubBase || !token) return { talks: fromSchedule.talks, complete: true, hub: false };
 
   try {
     const events = await hubList<HubEvent>(hubBase, token, "events/");
     // schedule.json guids are hub event ids: everything it has (curated talks too) is already listed.
     const skip = new Set([...curatedIds, ...fromSchedule.guids]);
     const lookup = await hubLookup(hubBase, token, events, skip);
-    return { talks: [...fromSchedule.talks, ...extrasFromHub(events, skip, lookup)], complete: true };
+    return { talks: [...fromSchedule.talks, ...extrasFromHub(events, skip, lookup)], complete: true, hub: true };
   } catch (err) {
     console.warn("hub API failed", err);
-    return { talks: fromSchedule.talks, complete: false };
+    return { talks: fromSchedule.talks, complete: false, hub: false };
   }
 }

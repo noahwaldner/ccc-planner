@@ -145,6 +145,7 @@ describe("loadExtras (fake hub)", () => {
     try {
       const r = await loadExtras(env, new Set(["ABC123"]));
       expect(r.complete).toBe(true);
+      expect(r.hub).toBe(true);
       expect(r.talks.filter((t) => t.kind === "sos")).toHaveLength(102);
       expect(r.talks.some((t) => t.event_id === "g-spaeti")).toBe(true);
       expect(seen.filter((s) => s.includes("/events/"))).toEqual([
@@ -154,6 +155,8 @@ describe("loadExtras (fake hub)", () => {
 
       const noToken = await loadExtras({ ...(env as object), HUB_API_TOKEN: undefined } as never, new Set(["ABC123"]));
       expect(noToken.talks.map((t) => t.event_id)).toEqual(["g-spaeti"]);
+      // Without the hub's events, saves must not treat picked hub events as unknown.
+      expect(noToken.hub).toBe(false);
     } finally {
       globalThis.fetch = real;
     }
