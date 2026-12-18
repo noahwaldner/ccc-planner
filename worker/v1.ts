@@ -67,6 +67,7 @@ v1.get("/talks", async (c) => {
     language: c.req.query("language"),
     picked,
     scheduled: bool(c.req.query("scheduled")),
+    kind: c.req.query("kind"),
   }).sort(byStart);
   return c.json({ count: talks.length, talks: brief(c, talks) });
 });

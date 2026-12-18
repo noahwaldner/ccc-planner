@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { findBands, formatDuration, type Band, type BandKind } from "@/lib/bands";
 import { useHalfnarp } from "@/hooks/use-halfnarp";
 import { useNow } from "@/lib/now";
-import { conferenceDays, conferenceMinute, formatDay, formatTime, type Talk, type TrackInfo } from "@/lib/talks";
+import { conferenceDays, conferenceMinute, formatDay, formatTime, KIND_ORDER, type Talk, type TrackInfo } from "@/lib/talks";
 import { cn } from "@/lib/utils";
 
 /** 3.5px per minute: a 40 min talk is 136px tall, enough for the track badge, a four-line title and the time. */
@@ -54,6 +54,42 @@ function useAppHeaderHeight() {
   return height;
 }
 
+/** Events longer than this (multi-day CTFs, all-day meetups) stay in the list; in the grid they'd stretch every day. */
+const MAX_GRID_MIN = 12 * 60;
+/** Narrowest a lane may get when events in one column overlap (assembly / self-organized columns). */
+const MIN_LANE_PX = 130;
+const MIN_COL_PX = 192;
+
+/**
+ * Side-by-side lanes for events that overlap in the same column: each talk gets a lane and the number
+ * of lanes of its group of overlapping talks, so the group shares the column width.
+ */
+function assignLanes(talks: Talk[]): Map<string, { lane: number; lanes: number }> {
+  const out = new Map<string, { lane: number; lanes: number }>();
+  const sorted = [...talks].sort((a, b) => a.minuteOfDay! - b.minuteOfDay! || b.durationMin - a.durationMin);
+  let group: Talk[] = [];
+  let laneEnds: number[] = [];
+  let groupEnd = -Infinity;
+  const close = () => {
+    for (const t of group) out.get(t.key)!.lanes = laneEnds.length;
+    group = [];
+    laneEnds = [];
+  };
+  for (const t of sorted) {
+    const start = t.minuteOfDay!;
+    const end = start + t.durationMin;
+    if (start >= groupEnd) close();
+    let lane = laneEnds.findIndex((e) => e <= start);
+    if (lane === -1) lane = laneEnds.push(end) - 1;
+    else laneEnds[lane] = end;
+    out.set(t.key, { lane, lanes: 1 });
+    group.push(t);
+    groupEnd = Math.max(groupEnd, end);
+  }
+  close();
+  return out;
+}
+
 const hh = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:00`;
 
 /** One conference day inside the grid: its own hour range, stacked below the previous day. */
@@ -98,10 +134,16 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
   const dayNumbers = useMemo(() => new Map(conferenceDays(allTalks).map((d, i) => [d, i + 1])), [allTalks]);
 
   const layout = useMemo(() => {
-    const placed = talks.filter((t) => t.minuteOfDay !== null && t.day !== null);
+    const placed = talks.filter((t) => t.minuteOfDay !== null && t.day !== null && t.durationMin <= MAX_GRID_MIN);
     if (placed.length === 0) return null;
-    const rooms = [...new Set(placed.map((t) => t.roomKey ?? "?"))].sort((a, b) =>
-      (roomNames.get(a) ?? a).localeCompare(roomNames.get(b) ?? b, undefined, { numeric: true }),
+    // Stages first, then assembly stages, then the shared assembly and self-organized columns.
+    const rank = new Map<string, number>();
+    for (const t of placed) {
+      const r = t.roomKey ?? "?";
+      rank.set(r, Math.max(rank.get(r) ?? 0, KIND_ORDER[t.kind] + (r.startsWith("col:") ? 10 : 0)));
+    }
+    const rooms = [...rank.keys()].sort(
+      (a, b) => rank.get(a)! - rank.get(b)! || (roomNames.get(a) ?? a).localeCompare(roomNames.get(b) ?? b, undefined, { numeric: true }),
     );
     const days = [...new Set(placed.map((t) => t.day!))].sort();
     const multi = days.length > 1;
@@ -124,7 +166,20 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
       top += height;
       return seg;
     });
-    return { rooms, segments, multi, height: top };
+    // Lanes per column and day; a column gets wider when it has to fit several lanes.
+    const lanes = new Map<string, { lane: number; lanes: number }>();
+    const width = new Map<string, number>();
+    for (const r of rooms) {
+      let most = 1;
+      for (const seg of segments) {
+        for (const [key, l] of assignLanes(seg.talks.filter((t) => (t.roomKey ?? "?") === r))) {
+          lanes.set(key, l);
+          most = Math.max(most, l.lanes);
+        }
+      }
+      width.set(r, Math.max(MIN_COL_PX, most * MIN_LANE_PX));
+    }
+    return { rooms, segments, multi, height: top, lanes, width };
   }, [talks, roomNames, isFocus, dayNumbers]);
 
   // The "now" line: only while the current moment falls inside one of the shown days' hours.
@@ -142,7 +197,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
 
   if (!layout) return <p className="py-12 text-center text-muted-foreground">No talks scheduled.</p>;
 
-  const { rooms, segments, multi, height } = layout;
+  const { rooms, segments, multi, height, lanes, width } = layout;
   const allBands = segments.flatMap((s) => s.bands);
   const shownKinds = new Set(highlights.filter((h) => h.on).map((h) => h.kind));
   const summaryOf = (kind: BandKind) => {
@@ -157,7 +212,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
     .filter((h) => h.onChange || h.summary);
   /** Pixel position of minute `m` of a segment's day. */
   const y = (seg: DaySegment, m: number) => seg.top + seg.head + PAD + (m - seg.from) * PX_PER_MIN;
-  const col = "min-w-48 flex-1 basis-0";
+  const col = "flex-1 basis-0";
 
   return (
     <div className="rounded-lg border bg-card/40">
@@ -189,7 +244,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           <div className="flex min-w-fit">
             <div className="w-14 shrink-0" />
             {rooms.map((r) => (
-              <div key={r} className={cn(col, "truncate border-l border-transparent px-2 py-2 text-sm font-semibold")}>
+              <div key={r} className={cn(col, "truncate border-l border-transparent px-2 py-2 text-sm font-semibold")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
                 {roomNames.get(r) ?? (r === "?" ? "No room" : r)}
               </div>
             ))}
@@ -274,14 +329,18 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           )}
           <div className="w-14 shrink-0" />
           {rooms.map((r) => (
-            <div key={r} className={cn(col, "relative border-l border-border/60")}>
+            <div key={r} className={cn(col, "relative border-l border-border/60")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
               {segments.flatMap((seg) =>
                 seg.talks
                   .filter((t) => (t.roomKey ?? "?") === r)
                   .map((t) => {
                     const h = t.durationMin * PX_PER_MIN - 4;
+                    const { lane, lanes: n } = lanes.get(t.key) ?? { lane: 0, lanes: 1 };
+                    // Lanes split the column (minus the 4px outer margin) evenly, with a 4px gap between them.
+                    const left = `calc(${(lane / n) * 100}% + 4px)`;
+                    const w = `calc(${100 / n}% - 8px)`;
                     return (
-                      <div key={t.key} className="absolute right-1 left-1" style={{ top: y(seg, t.minuteOfDay!) + 2, height: h }}>
+                      <div key={t.key} className="absolute" style={{ top: y(seg, t.minuteOfDay!) + 2, height: h, left, width: w }}>
                         {renderTalk(t, h)}
                       </div>
                     );

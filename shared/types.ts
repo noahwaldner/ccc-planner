@@ -4,6 +4,12 @@
  */
 export type TalkId = string | number;
 
+/**
+ * Where an event comes from: the curated Fahrplan (halfnarp), an assembly, or a self-organized session.
+ * Only the curated talks are in halfnarp; the others are merged in from the hub (see shared/extras.ts).
+ */
+export type TalkKind = "curated" | "assembly" | "sos";
+
 export interface HalfnarpTalk {
   event_id: TalkId;
   title: string;
@@ -18,6 +24,12 @@ export interface HalfnarpTalk {
   start_time?: string | null;
   /** Seconds. */
   duration?: number | null;
+  /** Missing means "curated" (plain halfnarp data). */
+  kind?: TalkKind;
+  /** Where an assembly or self-organized event happens, as its organisers wrote it (room_* is the schedule column). */
+  location?: string | null;
+  /** Event page on the hub. */
+  url?: string | null;
 }
 
 /** GET /api/me: the logged-in member. */
@@ -52,7 +64,8 @@ export function favouriteSubset(picks: TalkId[], favourites: TalkId[]): TalkId[]
 }
 
 /** View settings a member can flip; stored per member so they follow them across devices. */
-export const PREFERENCE_KEYS = ["showUnselected", "teamShowFreeTime", "teamShowOverlaps"] as const;
+/** showAllEvents: also show assembly events and self-organized sessions, not just the curated talks. */
+export const PREFERENCE_KEYS = ["showUnselected", "teamShowFreeTime", "teamShowOverlaps", "showAllEvents"] as const;
 export type PreferenceKey = (typeof PREFERENCE_KEYS)[number];
 export type Preferences = Partial<Record<PreferenceKey, boolean>>;
 
@@ -161,6 +174,8 @@ export interface ApiTalk {
   start_local: string | null;
   end_local: string | null;
   duration_min: number;
+  /** "curated" (Fahrplan), "assembly" (an assembly's own event) or "sos" (self-organized session). */
+  kind: TalkKind;
   /** Only when called with a login code: whether it's in my picks. */
   picked?: boolean;
 }

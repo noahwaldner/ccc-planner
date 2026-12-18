@@ -49,9 +49,14 @@ export function openApiSpec(origin: string, eventName: string) {
             start_local: { type: ["string", "null"], examples: ["14:30"] },
             end_local: { type: ["string", "null"] },
             duration_min: { type: "integer" },
+            kind: {
+              type: "string",
+              enum: ["curated", "assembly", "sos"],
+              description: "curated = Fahrplan talk, assembly = an assembly's own event (track = assembly name), sos = self-organized session",
+            },
             picked: { type: "boolean", description: "Only when called with a login code" },
           },
-          required: ["id", "title", "speakers", "language", "duration_min"],
+          required: ["id", "title", "speakers", "language", "duration_min", "kind"],
         },
         TalkList: {
           type: "object",
@@ -126,7 +131,8 @@ export function openApiSpec(origin: string, eventName: string) {
           description: "Public. With a login code, each talk has `picked`. Sorted by start time; unscheduled talks last.",
           parameters: [
             query("q", "Text in title, speakers, abstract or track (case-insensitive)"),
-            query("track", "Track name, partial match (e.g. 'security')"),
+            query("track", "Track name, partial match (e.g. 'security'). Assembly events have their assembly as track, self-organized sessions 'Self-organized sessions'"),
+            query("kind", "Comma-separated: curated, assembly, sos. Default: all"),
             query("day", "Conference day YYYY-MM-DD"),
             query("language", "e.g. en, de"),
             query("picked", "true/false: only my picks or only the others (needs a login code)"),
@@ -183,11 +189,11 @@ export function openApiSpec(origin: string, eventName: string) {
                 schema: {
                   type: "object",
                   properties: {
-                    talk_ids: { type: "array", items: ref("TalkId"), maxItems: 500 },
+                    talk_ids: { type: "array", items: ref("TalkId"), maxItems: 1000 },
                     favourite_ids: {
                       type: "array",
                       items: ref("TalkId"),
-                      maxItems: 500,
+                      maxItems: 1000,
                       description: "Star these picks as must-see. Omit to keep the current stars. Always filtered to talk_ids.",
                     },
                   },

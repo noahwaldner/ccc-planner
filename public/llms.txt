@@ -16,7 +16,7 @@ The code gives full access to your picks. Only give it to tools you trust.
 
 ## Endpoints
 
-- GET  /talks?q=&track=&day=YYYY-MM-DD&language=&picked=true|false&scheduled=true|false&brief=1  search talks
+- GET  /talks?q=&track=&day=YYYY-MM-DD&language=&picked=true|false&scheduled=true|false&kind=curated,assembly,sos&brief=1  search talks
 - GET  /talks/{id}            one talk
 - GET  /me                    who you are, number of picks and favourites
 - GET  /me/picks?brief=1      your picks, sorted by start, with `favourite_ids` (the starred subset)

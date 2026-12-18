@@ -50,7 +50,8 @@ export function useTalkFilters({
   const scheduled = isScheduled(talks);
   const days = useMemo(() => conferenceDays(talks), [talks]);
   const known = useMemo(
-    () => ({ tracks: new Set(allTracks.map((t) => t.key)), langs: new Set(talks.map((t) => t.language)) }),
+    // Events without a language (most self-organized sessions) have "", which is no language to filter by.
+    () => ({ tracks: new Set(allTracks.map((t) => t.key)), langs: new Set(talks.map((t) => t.language).filter(Boolean)) }),
     [allTracks, talks],
   );
 
@@ -60,6 +61,11 @@ export function useTalkFilters({
   /** Languages to show; empty = all. */
   const [languages, setLanguages] = useUrlState("lang", (raw) => (raw ?? "").split(",").filter((k) => known.langs.has(k)), asList);
   const [showUnselected, setShowUnselected] = usePreferenceFlag("unselected", preference, defaultShowUnselected);
+  /** Curated talks only (default), or also assembly events and self-organized sessions. */
+  const [showAll, setShowAll] = usePreferenceFlag("all", "showAllEvents", false);
+  const hasExtras = useMemo(() => talks.some((t) => t.kind !== "curated"), [talks]);
+  /** The talks in scope for the curated/all switch; everything else filters within these. */
+  const scope = useMemo(() => (showAll || !hasExtras ? talks : talks.filter((t) => t.kind === "curated")), [talks, showAll, hasExtras]);
   const [view, setView] = useUrlState<View>("view", (raw) => (raw === "list" || !scheduled ? "list" : "schedule"), asView);
   const [day, setDay] = useUrlState<string | null>("day", (raw) => (raw && days.includes(raw) ? raw : null), asDay);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -98,6 +104,10 @@ export function useTalkFilters({
     setLanguages,
     showUnselected,
     setShowUnselected,
+    showAll,
+    setShowAll,
+    hasExtras,
+    scope,
     view,
     setView,
     day,
@@ -115,18 +125,19 @@ export type TalkFiltersState = ReturnType<typeof useTalkFilters>;
  * "Selected" means picked by me (Personal) or by the filtered people (Team).
  */
 export function useFilteredTalks(f: TalkFiltersState, isSelected: (talk: Talk) => boolean): Talk[] {
-  const { talks, trackByKey } = useHalfnarp();
-  return useMemo(
-    () =>
-      talks.filter(
-        (t) =>
-          (f.showUnselected || isSelected(t)) &&
-          (f.tracks.length === 0 || f.tracks.includes(t.trackKey)) &&
-          (f.languages.length === 0 || f.languages.includes(t.language)) &&
-          matchesFilter(t, f.query, trackByKey.get(t.trackKey)?.name ?? ""),
-      ),
-    [talks, trackByKey, f.showUnselected, f.tracks, f.languages, f.query, isSelected],
-  );
+  const { trackByKey } = useHalfnarp();
+  return useMemo(() => {
+    // Picked tracks that the curated/all switch hides don't count, so switching never leaves an empty page.
+    const inScope = new Set(f.scope.map((t) => t.trackKey));
+    const tracks = f.tracks.filter((k) => inScope.has(k));
+    return f.scope.filter(
+      (t) =>
+        (f.showUnselected || isSelected(t)) &&
+        (tracks.length === 0 || tracks.includes(t.trackKey)) &&
+        (f.languages.length === 0 || f.languages.includes(t.language)) &&
+        matchesFilter(t, f.query, trackByKey.get(t.trackKey)?.name ?? ""),
+    );
+  }, [f.scope, trackByKey, f.showUnselected, f.tracks, f.languages, f.query, isSelected]);
 }
 
 const LANGUAGE_NAMES: Record<string, string> = { de: "Deutsch", en: "English" };
@@ -147,10 +158,25 @@ function languageOptions(talks: Talk[]) {
 
 /** The filter bar. `leading` holds page-specific controls (Team: people + Any/All). */
 export function TalkFilters({ f, leading }: { f: TalkFiltersState; leading?: ReactNode }) {
-  const { talks, tracks } = useHalfnarp();
+  const { tracks: allTracks } = useHalfnarp();
+  const talks = f.scope;
+  const tracks = useMemo(() => {
+    const present = new Set(talks.map((t) => t.trackKey));
+    return allTracks.filter((t) => present.has(t.key));
+  }, [allTracks, talks]);
   return (
     <div className="mb-6 flex flex-wrap items-center gap-2">
       {leading}
+      {f.hasExtras && (
+        <ToggleGroup type="single" variant="outline" value={f.showAll ? "all" : "curated"} onValueChange={(v) => v && f.setShowAll(v === "all")}>
+          <ToggleGroupItem value="curated" title="Only the curated Fahrplan talks">
+            Curated
+          </ToggleGroupItem>
+          <ToggleGroupItem value="all" title="Also assembly events and self-organized sessions">
+            All events
+          </ToggleGroupItem>
+        </ToggleGroup>
+      )}
       <div className="relative w-full sm:max-w-xs">
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input ref={f.searchRef} placeholder="Search talks  ( / )" value={f.query} onChange={(e) => f.setQuery(e.target.value)} className="pl-8" />

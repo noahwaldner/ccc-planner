@@ -120,7 +120,9 @@ get around the rate limits.
 | `eventId` | Separates the years. A new value starts with an empty member list; the old data stays in the database. |
 | `eventName` | Shown in the app and calendar. |
 | `timezone` | Conference time zone, e.g. `Europe/Berlin`. |
-| `halfnarpUpstream` | Where the talk list comes from (halfnarp format). |
+| `halfnarpUpstream` | Where the curated talk list comes from (halfnarp format). |
+| `scheduleUpstream` | Optional. The hub's `schedule.json`; with `icalUpstream`, adds assembly events and self-organized sessions. |
+| `icalUpstream` | Optional. The hub's iCal feed of all events (`…/ical/events/`). Needs `scheduleUpstream` too. |
 | `forwardVotes` | `true` also sends every member's picks to the official halfnarp, so they count for the real Fahrplan. |
 | `tracks` | halfnarp `track_id` → name and color. |
 | `rooms` | halfnarp `room_id` → room name. |

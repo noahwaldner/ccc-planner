@@ -24,7 +24,7 @@ import { clashLosers, dayConflicts, type TalkConflict } from "@/lib/bands";
 import { calendarFeedUrl } from "@/lib/ics";
 import { copyToClipboard, navigate } from "@/lib/router";
 import { useOpenTalk } from "@/lib/url-state";
-import { formatTime, type Talk } from "@/lib/talks";
+import { formatTime, roomColumns, type Talk } from "@/lib/talks";
 import { cn } from "@/lib/utils";
 import { AdminDashboard } from "@/pages/admin-page";
 import { TeamView } from "@/pages/team-view";
@@ -187,7 +187,7 @@ function PersonalView() {
   const openTalk = openKey ? talkByKey.get(openKey) : undefined;
   const isSelected = useCallback((t: Talk) => selection.has(t.key), [selection]);
   const visible = useFilteredTalks(f, isSelected);
-  const roomNames = useMemo(() => new Map(talks.filter((t) => t.roomKey).map((t) => [t.roomKey!, t.roomName ?? t.roomKey!])), [talks]);
+  const roomNames = useMemo(() => roomColumns(talks), [talks]);
 
   const picked = useMemo(() => talks.filter((t) => selection.has(t.key)), [talks, selection]);
   const conflicts = useMemo(() => dayConflicts(picked), [picked]);

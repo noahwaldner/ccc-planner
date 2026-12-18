@@ -11,7 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useHalfnarp } from "@/hooks/use-halfnarp";
 import { usePreferenceFlag } from "@/hooks/use-preference";
 import { api } from "@/lib/api";
-import { formatTime, type Talk } from "@/lib/talks";
+import { formatTime, roomColumns, type Talk } from "@/lib/talks";
 import { filterTeamTalks, type Match } from "@/lib/team";
 import { cn } from "@/lib/utils";
 import { useOpenTalk, useUrlState } from "@/lib/url-state";
@@ -89,7 +89,7 @@ export function TeamView() {
     [visible, matched, whoByKey],
   );
   const matchedCount = visible.filter((t) => matched.has(t.key)).length;
-  const roomNames = useMemo(() => new Map(talks.filter((t) => t.roomKey).map((t) => [t.roomKey!, t.roomName ?? t.roomKey!])), [talks]);
+  const roomNames = useMemo(() => roomColumns(talks), [talks]);
 
   if (!team)
     return (

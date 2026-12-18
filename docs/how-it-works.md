@@ -35,6 +35,20 @@
 `https://halfnarp.events.ccc.de/-/talkpreferences` and cached for 5 minutes. Nothing is bundled.
 That JSON only has `track_id`, so track and room names live in `config/event.json`.
 
+### Assembly events and self-organized sessions
+
+halfnarp only has the curated talks. With `scheduleUpstream` and `icalUpstream` set, the same list also gets the
+hub's other events, each with a `kind`:
+
+- `assembly`: an assembly's own event. Its track is the assembly, so every assembly is its own track.
+  Events on assembly stages come from `schedule.json`; the rest come from the iCal feed, and their assembly is read
+  from the event's hub page (at most 30 pages per refresh, remembered afterwards).
+- `sos`: a self-organized session (the iCal feed's `official` category). All of them share one track.
+
+Events without a stage share one schedule column per kind; overlapping events sit side by side. Events longer than
+12 hours (multi-day CTFs) only show in the list. Members switch between *Curated* and *All events* on Personal and
+Team (remembered per member, `?all=1` in the URL). Only curated picks are sent to halfnarp.
+
 Set `forwardVotes` to `true` there to also send every member's picks to the upstream halfnarp (POST, then PUT), so they
 still count for the official Fahrplan. It's off by default so testing doesn't pollute their data.
 

@@ -35,13 +35,14 @@ export function toApiTalks(raw: HalfnarpTalk[], ctx: ScheduleContext, picked?: S
       abstract: htmlToText(t.abstract ?? ""),
       language: (t.language ?? "").toLowerCase(),
       track: trackKey ? (ctx.tracks[trackKey]?.name ?? t.track_name ?? `Track ${trackKey}`) : null,
-      room: roomKey ? (ctx.rooms[roomKey] ?? t.room_name ?? roomKey) : null,
+      room: t.location ?? (roomKey ? (ctx.rooms[roomKey] ?? t.room_name ?? roomKey) : null),
       day: start ? conferenceMinute(start, ctx.timezone).day : null,
       start: start?.toISOString() ?? null,
       end: end?.toISOString() ?? null,
       start_local: start ? formatTime(start, ctx.timezone) : null,
       end_local: end ? formatTime(end, ctx.timezone) : null,
       duration_min: durationMin,
+      kind: t.kind ?? "curated",
     };
     if (picked) talk.picked = picked.has(key);
     return { talk, key, startMs: start?.getTime() ?? null, endMs: end?.getTime() ?? null };
@@ -55,17 +56,21 @@ export interface TalkFilter {
   language?: string;
   picked?: boolean;
   scheduled?: boolean;
+  /** Comma-separated kinds to keep ("curated,sos"); empty = all. */
+  kind?: string;
 }
 
 export function filterTalks(talks: TimedTalk[], f: TalkFilter): TimedTalk[] {
   const q = f.q?.toLowerCase();
   const track = f.track?.toLowerCase();
+  const kinds = f.kind ? new Set(f.kind.toLowerCase().split(",").map((k) => k.trim()).filter(Boolean)) : null;
   return talks.filter(({ talk, startMs }) => {
     if (q && ![talk.title, talk.speakers, talk.abstract ?? "", talk.track ?? ""].some((s) => s.toLowerCase().includes(q))) {
       return false;
     }
     if (track && !(talk.track ?? "").toLowerCase().includes(track)) return false;
     if (f.day && talk.day !== f.day) return false;
+    if (kinds?.size && !kinds.has(talk.kind)) return false;
     if (f.language && talk.language !== f.language.toLowerCase()) return false;
     if (f.picked !== undefined && talk.picked !== f.picked) return false;
     if (f.scheduled !== undefined && (startMs !== null) !== f.scheduled) return false;

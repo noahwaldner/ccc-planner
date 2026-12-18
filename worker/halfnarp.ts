@@ -4,11 +4,14 @@ import { cleanPreferences, favouriteSubset, type HalfnarpTalk, type Me, type Sha
 import { loginCode, shareHash } from "./auth";
 import { getSettings } from "./settings";
 import { type AppEnv, type C, type Env, NOW_SQL, readJson } from "./env";
+import { loadExtras } from "./extras";
 import { writeLimit } from "./session";
 
-/** Hard cap; a selection can't be larger than the talk list anyway (~200 talks a year). */
-export const MAX_TALKS = 500;
+/** Hard cap; a selection can't be larger than the talk list (~200 curated talks plus a few hundred other events). */
+export const MAX_TALKS = 1000;
 const TALKS_TTL_SECONDS = 300;
+/** Cache time when an extra source (assembly events, SOS) failed, so it's retried soon. */
+const PARTIAL_TTL_SECONDS = 60;
 
 export function parseTalkIds(value: unknown): TalkId[] | null {
   if (!Array.isArray(value) || value.length > MAX_TALKS) return null;
@@ -86,36 +89,55 @@ async function syncUpstream(env: Env, userId: string, updateUrl: string | null, 
 /** GET /-/talkpreferences: same contract as tomster/halfnarp, proxied from the upstream instance. */
 export const halfnarp = new Hono<AppEnv>();
 
-/** The upstream talk list (JSON text), from the edge cache when possible. Null if upstream is down. */
+/**
+ * The talk list (JSON text, halfnarp format), from the edge cache when possible: halfnarp's curated talks
+ * plus the assembly events and self-organized sessions from the hub (with `kind`). Null if halfnarp is down;
+ * if only the hub is down, it's the curated talks alone for a minute.
+ */
 export async function loadTalkList(c: C): Promise<string | null> {
   const upstream = c.env.HALFNARP_UPSTREAM;
   const cache = (caches as unknown as { default: Cache }).default;
-  const cacheKey = new Request(upstream, { method: "GET" });
+  // Keyed by all sources, so changing one in event.json doesn't serve a stale merge.
+  const keyUrl = new URL(upstream);
+  keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.ICAL_UPSTREAM ?? ""].join("|"));
+  const cacheKey = new Request(keyUrl.toString(), { method: "GET" });
   const cached = await cache.match(cacheKey);
   if (cached) return cached.text();
 
   const res = await fetch(upstream, { headers: { accept: "application/json" } });
   if (!res.ok) return null;
-  const body = await res.text();
+  let body = await res.text();
+  let ttl = TALKS_TTL_SECONDS;
+  try {
+    const curated = JSON.parse(body) as HalfnarpTalk[];
+    const extras = await loadExtras(c.env, new Set(curated.map((t) => String(t.event_id))));
+    if (extras.talks.length) body = JSON.stringify([...curated, ...extras.talks]);
+    if (!extras.complete) ttl = PARTIAL_TTL_SECONDS;
+  } catch (err) {
+    console.warn("couldn't add assembly events and self-organized sessions", err);
+    ttl = PARTIAL_TTL_SECONDS;
+  }
   // The edge cache copy needs a public header, otherwise the Cache API refuses to store it.
   c.executionCtx.waitUntil(
-    cache.put(
-      cacheKey,
-      new Response(body, { headers: { "content-type": "application/json", "cache-control": `public, max-age=${TALKS_TTL_SECONDS}` } }),
-    ),
+    cache.put(cacheKey, new Response(body, { headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}` } })),
   );
   return body;
 }
 
 /** The parsed talk list, memoised per isolate. Null if it can't be loaded and nothing is memoised. */
-let talkMemo: { talks: HalfnarpTalk[]; ids: Set<string>; until: number } | null = null;
+let talkMemo: { talks: HalfnarpTalk[]; ids: Set<string>; curated: Set<string>; until: number } | null = null;
 async function talkMemoFor(c: C) {
   if (talkMemo && talkMemo.until > Date.now()) return talkMemo;
   const text = await loadTalkList(c);
   if (!text) return talkMemo;
   try {
     const talks = JSON.parse(text) as HalfnarpTalk[];
-    talkMemo = { talks, ids: new Set(talks.map((t) => String(t.event_id))), until: Date.now() + TALKS_TTL_SECONDS * 1000 };
+    talkMemo = {
+      talks,
+      ids: new Set(talks.map((t) => String(t.event_id))),
+      curated: new Set(talks.filter((t) => (t.kind ?? "curated") === "curated").map((t) => String(t.event_id))),
+      until: Date.now() + TALKS_TTL_SECONDS * 1000,
+    };
     return talkMemo;
   } catch {
     return talkMemo;
@@ -124,6 +146,12 @@ async function talkMemoFor(c: C) {
 
 export async function loadTalks(c: C): Promise<HalfnarpTalk[] | null> {
   return (await talkMemoFor(c))?.talks ?? null;
+}
+
+/** Only the ids halfnarp knows (curated talks); it has no use for assembly events or SOS. Unchanged if the list is down. */
+async function halfnarpIds(c: C, ids: TalkId[]): Promise<TalkId[]> {
+  const curated = (await talkMemoFor(c))?.curated;
+  return curated ? ids.filter((id) => curated.has(String(id))) : ids;
 }
 
 /** IDs of the talks that exist this year. Null if the list can't be loaded. */
@@ -258,7 +286,7 @@ export async function savePicks(
   const row = update.results[0] as { upstream_update_url: string | null; updated_at: string } | undefined;
   if (!row) return null;
 
-  c.executionCtx.waitUntil(syncUpstream(c.env, userId, row.upstream_update_url, talkIds));
+  c.executionCtx.waitUntil(halfnarpIds(c, talkIds).then((ids) => syncUpstream(c.env, userId, row.upstream_update_url, ids)));
   return { updated_at: row.updated_at, talk_ids: talkIds, favourite_ids };
 }
 
@@ -293,7 +321,7 @@ me.post("/halfnarp", writeLimit, async (c) => {
     .first<{ talk_ids: string; upstream_update_url: string | null }>();
   if (!row) return c.json({ error: "not found" }, 404);
   try {
-    const hash = await pushUpstream(c.env, user.id, row.upstream_update_url, JSON.parse(row.talk_ids));
+    const hash = await pushUpstream(c.env, user.id, row.upstream_update_url, await halfnarpIds(c, JSON.parse(row.talk_ids)));
     return c.json({ halfnarp_hash: hash });
   } catch (err) {
     return c.json({ error: `Couldn't reach the official halfnarp (${err instanceof Error ? err.message : err}).` }, 502);
