@@ -315,6 +315,7 @@ function PersonalView() {
             talks={visible.filter((t) => onDay(t, f.day))}
             roomNames={roomNames}
             isFocus={isSelected}
+            onOpenTalk={(t) => setOpenKey(t.key)}
             toolbarEnd={<DayFilter f={f} />}
             highlights={[{ kind: "overlap", on: true }]}
             renderTalk={(t, h) => (
