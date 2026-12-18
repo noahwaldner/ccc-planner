@@ -108,6 +108,7 @@ Secrets and server settings are environment variables. Everything about the even
 | `APP_PORT` | no | Compose only: port on this machine for your own proxy. Default `3000`. |
 | `TRUST_PROXY` | no | `true` = read the client's IP from `X-Forwarded-For`. Compose sets `true`; the bare image defaults to `false`. |
 | `HALFNARP_UPSTREAM` | no | Replaces `halfnarpUpstream` from the event file, e.g. for test talks. |
+| `HUB_API_TOKEN` | no | Hub API token, needed for assembly events and self-organized sessions. See [Hub API token](#hub-api-token). |
 | `PORT`, `DATABASE_PATH`, `CONFIG_FILE` | no | Only when running the image or server without Compose. |
 
 Only turn on `TRUST_PROXY` if the app can't be reached around the proxy. Otherwise anyone can fake their IP and
@@ -120,7 +121,9 @@ get around the rate limits.
 | `eventId` | Separates the years. A new value starts with an empty member list; the old data stays in the database. |
 | `eventName` | Shown in the app and calendar. |
 | `timezone` | Conference time zone, e.g. `Europe/Berlin`. |
-| `halfnarpUpstream` | Where the talk list comes from (halfnarp format). |
+| `halfnarpUpstream` | Where the curated talk list comes from (halfnarp format). |
+| `scheduleUpstream` | Optional. The hub's public `schedule.json`. Adds the events on assembly stages; needed for `hubApi`. |
+| `hubApi` | Optional. Base URL of the hub API, e.g. `https://api.events.ccc.de/congress/2026/`. With `HUB_API_TOKEN`, adds all assembly events, self-organized sessions and lightning talks. |
 | `forwardVotes` | `true` also sends every member's picks to the official halfnarp, so they count for the real Fahrplan. |
 | `tracks` | halfnarp `track_id` → name and color. |
 | `rooms` | halfnarp `room_id` → room name. |
@@ -152,6 +155,7 @@ On Cloudflare the file is part of the deploy: edit `config/event.json` and deplo
    ```sh
    openssl rand -base64 32 | bunx wrangler secret put SESSION_SECRET
    bunx wrangler secret put ADMIN_PASSWORD      # 20+ characters, e.g. from: openssl rand -base64 24
+   bunx wrangler secret put HUB_API_TOKEN       # optional, see "Hub API token" below
    bun run db:migrate:remote
    bun run deploy
    ```
@@ -170,6 +174,7 @@ Previews use their own database, never the live one.
    bun run db:migrate:preview
    openssl rand -base64 32 | bunx wrangler preview base-config secret put SESSION_SECRET
    bunx wrangler preview base-config secret put ADMIN_PASSWORD   # not the live one
+   bunx wrangler preview base-config secret put HUB_API_TOKEN    # optional, can be the live one
    ```
 
 2. In the dashboard, open Workers & Pages > `ccc-planner` > Settings > Bindings, select Previews Base, and add a D1
@@ -177,6 +182,23 @@ Previews use their own database, never the live one.
 3. Under Settings > Build > Branch control, turn on preview builds.
 
 All previews share this database. Run `bun run db:migrate:preview` when a PR adds a migration.
+
+## Hub API token
+
+halfnarp only has the curated talks. To also list assembly events, self-organized sessions and lightning talks
+(members switch between *Curated* and *All events*), the app reads the hub API, which needs a token:
+
+1. Log in to the hub, open your profile > API tokens.
+2. Create a token with only the scope **View public items (`read_public`)**. Untick everything else.
+3. Store it as `HUB_API_TOKEN`:
+   - Cloudflare: `bunx wrangler secret put HUB_API_TOKEN` (or Workers & Pages > `ccc-planner` > Settings >
+     Variables and Secrets, type *Secret*)
+   - Docker: `HUB_API_TOKEN=…` in `.env`, then `docker compose up -d`
+   - Development: `HUB_API_TOKEN=…` in `.dev.vars`
+
+The token belongs to your hub account; it only reads public data and is never sent to the browser. Without it, the
+app still works and adds only the events on assembly stages from `schedule.json`. `hubApi` and `scheduleUpstream`
+in `config/event.json` must be set too (they are for 40C3).
 
 ## Development
 

@@ -1,5 +1,5 @@
 import type { TeamPerson } from "@shared/types";
-import { Check, Plus, Star } from "lucide-react";
+import { Check, ExternalLink, Plus, Star } from "lucide-react";
 import type { ReactNode } from "react";
 import { PersonAvatar, PersonStack } from "@/components/member-avatars";
 import { Swatch } from "@/components/multi-select";
@@ -36,6 +36,7 @@ function TalkBadges({ talk, track }: Pick<TalkProps, "talk" | "track">) {
           {track.name}
         </Badge>
       )}
+      {talk.kind === "assembly" && <Badge variant="secondary">Assembly</Badge>}
       {talk.language && (
         <Badge variant="outline" className="font-mono uppercase">
           {talk.language}
@@ -149,6 +150,11 @@ export function TalkDetailsDialog({
         ) : (
           <p className="text-sm text-muted-foreground">No description yet.</p>
         )}
+        {talk.url && (
+          <a href={talk.url} target="_blank" rel="noreferrer" className="flex w-fit items-center gap-1.5 text-sm text-primary hover:underline">
+            <ExternalLink className="size-3.5" /> Open on the hub
+          </a>
+        )}
         {people && (
           <>
             <Separator />
@@ -191,7 +197,7 @@ export function TalkWhen({ talk }: { talk: Talk }) {
   return (
     <p className="font-mono text-xs text-muted-foreground">
       {formatDay(talk.day!)} {formatTime(talk.start, config.timezone)}
-      {talk.roomName && ` · ${talk.roomName}`}
+      {talk.location && ` · ${talk.location}`}
     </p>
   );
 }

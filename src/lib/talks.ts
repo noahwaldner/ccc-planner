@@ -1,6 +1,7 @@
 import { durationMinutes, parseStart } from "@shared/ics";
 import { conferenceMinute } from "@shared/schedule";
-import type { AppConfig, HalfnarpTalk, TalkId } from "@shared/types";
+import { SOS_TRACK } from "@shared/extras";
+import type { AppConfig, HalfnarpTalk, TalkId, TalkKind } from "@shared/types";
 
 export { conferenceMinute, formatTime } from "@shared/schedule";
 
@@ -10,12 +11,19 @@ export interface Talk {
   /** The id exactly as the API sent it, so we send it back unchanged. */
   rawId: TalkId;
   title: string;
+  /** Curated Fahrplan talk, assembly event or self-organized session. */
+  kind: TalkKind;
   speakers: string;
   abstract: string;
   language: string;
   trackKey: string;
+  /** Schedule column: the stage, or one shared column for all assembly events / all SOS without a stage. */
   roomKey: string | null;
   roomName: string | null;
+  /** Where it happens, for display: the stage, or the location the organisers gave. */
+  location: string | null;
+  /** Event page on the hub, when known. */
+  url: string | null;
   start: Date | null;
   end: Date | null;
   durationMin: number;
@@ -29,7 +37,12 @@ export interface TrackInfo {
   key: string;
   name: string;
   color: string;
+  /** Curated tracks, one track per assembly, and one for all self-organized sessions. */
+  kind: TalkKind;
 }
+
+/** Curated first, then assemblies, then self-organized sessions (tracks, columns, lists). */
+export const KIND_ORDER: Record<TalkKind, number> = { curated: 0, assembly: 1, sos: 2 };
 
 const FALLBACK_COLORS = ["#f97316", "#84cc16", "#14b8a6", "#6366f1", "#d946ef", "#eab308", "#0ea5e9", "#f43f5e"];
 
@@ -48,16 +61,21 @@ export function normalizeTalks(raw: HalfnarpTalk[], config: AppConfig): Talk[] {
     let minuteOfDay: number | null = null;
     if (start) ({ day, minuteOfDay } = conferenceMinute(start, config.timezone));
     const roomKey = t.room_id == null || t.room_id === "room_unknown" ? null : String(t.room_id);
+    const roomName = roomKey ? (config.rooms[roomKey] ?? t.room_name ?? roomKey) : null;
     return {
       key: String(t.event_id),
       rawId: t.event_id,
       title: t.title,
+      kind: t.kind ?? "curated",
       speakers: t.speaker_names ?? "",
       abstract: stripHtml(t.abstract ?? ""),
       language: (t.language ?? "").toLowerCase(),
       trackKey: t.track_id == null ? "other" : String(t.track_id),
       roomKey,
-      roomName: roomKey ? (config.rooms[roomKey] ?? t.room_name ?? roomKey) : null,
+      roomName,
+      location: t.location ?? roomName,
+      // Rendered as a link: only http(s), never javascript: or the like from upstream data.
+      url: t.url && /^https?:\/\//i.test(t.url) ? t.url : null,
       start,
       end: start ? new Date(start.getTime() + durationMin * 60_000) : null,
       durationMin,
@@ -67,18 +85,41 @@ export function normalizeTalks(raw: HalfnarpTalk[], config: AppConfig): Talk[] {
   });
 }
 
+/** A stable muted color per assembly (there are dozens, more than a hand-picked palette). */
+function assemblyColor(key: string): string {
+  let h = 0;
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `oklch(0.68 0.09 ${h % 360})`;
+}
+
+const SOS_COLOR = "#94a3b8";
+
 export function buildTracks(talks: Talk[], raw: HalfnarpTalk[], config: AppConfig): TrackInfo[] {
   const nameFromData = new Map<string, string>();
-  for (const t of raw) if (t.track_id != null && t.track_name) nameFromData.set(String(t.track_id), t.track_name);
+  const colorFromData = new Map<string, string>();
+  for (const t of raw) {
+    if (t.track_id == null) continue;
+    if (t.track_name) nameFromData.set(String(t.track_id), t.track_name);
+    if (t.track_color) colorFromData.set(String(t.track_id), t.track_color);
+  }
+  const kindOf = new Map<string, TalkKind>();
+  for (const t of talks) if (!kindOf.has(t.trackKey)) kindOf.set(t.trackKey, t.kind);
 
-  const keys = [...new Set(talks.map((t) => t.trackKey))];
-  const tracks = keys.map((key, i) => ({
-    key,
-    name:
-      config.tracks[key]?.name ?? nameFromData.get(key) ?? (key === "other" ? "Other" : `Track ${key}`),
-    color: config.tracks[key]?.color ?? FALLBACK_COLORS[i % FALLBACK_COLORS.length],
-  }));
-  return tracks.sort((a, b) => a.name.localeCompare(b.name));
+  let fallback = 0;
+  const tracks = [...kindOf].map(([key, kind]): TrackInfo => {
+    const name = config.tracks[key]?.name ?? nameFromData.get(key) ?? (key === "other" ? "Other" : `Track ${key}`);
+    const color =
+      config.tracks[key]?.color ??
+      colorFromData.get(key) ??
+      (key === SOS_TRACK.key ? SOS_COLOR : kind === "assembly" ? assemblyColor(key) : FALLBACK_COLORS[fallback++ % FALLBACK_COLORS.length]);
+    return { key, name, color, kind };
+  });
+  return tracks.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.name.localeCompare(b.name));
+}
+
+/** Column key -> header for the schedule grid. */
+export function roomColumns(talks: Talk[]): Map<string, string> {
+  return new Map(talks.filter((t) => t.roomKey).map((t) => [t.roomKey!, t.roomName ?? t.roomKey!]));
 }
 
 export function isScheduled(talks: Talk[]): boolean {

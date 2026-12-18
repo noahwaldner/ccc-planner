@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { findBands, formatDuration, type Band, type BandKind } from "@/lib/bands";
 import { useHalfnarp } from "@/hooks/use-halfnarp";
 import { useNow } from "@/lib/now";
-import { conferenceDays, conferenceMinute, formatDay, formatTime, type Talk, type TrackInfo } from "@/lib/talks";
+import { conferenceDays, conferenceMinute, formatDay, formatTime, KIND_ORDER, type Talk, type TrackInfo } from "@/lib/talks";
 import { cn } from "@/lib/utils";
 
 /** 3.5px per minute: a 40 min talk is 136px tall, enough for the track badge, a four-line title and the time. */
@@ -25,6 +25,8 @@ interface ScheduleGridProps {
   highlights: BandToggle[];
   /** Right-aligned controls in the top bar, e.g. the day filter. */
   toolbarEnd?: ReactNode;
+  /** Opens a talk from a "+N more" block. */
+  onOpenTalk: (talk: Talk) => void;
 }
 
 export interface BandToggle {
@@ -52,6 +54,72 @@ function useAppHeaderHeight() {
     return () => ro.disconnect();
   }, []);
   return height;
+}
+
+/** Events longer than this (multi-day CTFs, all-day meetups) stay in the list; in the grid they'd stretch every day. */
+const MAX_GRID_MIN = 12 * 60;
+/** Most side-by-side lanes a column gets; beyond that, events collapse into a "+N more" lane. */
+const MAX_LANES = 3;
+const LANE_PX = 150;
+const MIN_COL_PX = 192;
+
+interface Interval {
+  start: number;
+  end: number;
+}
+const span = (t: Talk): Interval => ({ start: t.minuteOfDay!, end: t.minuteOfDay! + t.durationMin });
+const overlaps = (a: Interval, b: Interval) => a.start < b.end && b.start < a.end;
+
+/** Most talks running at the same moment. */
+function maxConcurrent(talks: Talk[]): number {
+  const points = talks.flatMap((t) => [
+    [span(t).start, 1],
+    [span(t).end, -1],
+  ]);
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let cur = 0;
+  let most = 0;
+  for (const [, d] of points) most = Math.max(most, (cur += d));
+  return most;
+}
+
+/** Hidden events that overlap, shown together as one "+N more" block. */
+export interface Overflow extends Interval {
+  talks: Talk[];
+}
+
+/**
+ * Side-by-side lanes for the talks of one column on one day. With up to `lanes` at once, everything gets a
+ * lane. With more, the last lane is the "more" lane: focus talks (picks) get the other lanes first, then the
+ * rest by start time, and whatever doesn't fit is grouped into overflow blocks.
+ */
+function assignLanes(talks: Talk[], lanes: number, isFocus: (t: Talk) => boolean) {
+  const placed = new Map<string, number>();
+  const overflow: Overflow[] = [];
+  const byStart = (a: Talk, b: Talk) => span(a).start - span(b).start || b.durationMin - a.durationMin;
+  const fits = maxConcurrent(talks) <= lanes;
+  const usable = fits ? lanes : lanes - 1;
+  const laneItems: Interval[][] = Array.from({ length: usable }, () => []);
+  const hidden: Talk[] = [];
+  const order = [...talks.filter(isFocus).sort(byStart), ...talks.filter((t) => !isFocus(t)).sort(byStart)];
+  for (const t of order) {
+    const iv = span(t);
+    const lane = laneItems.findIndex((items) => !items.some((o) => overlaps(o, iv)));
+    if (lane === -1) hidden.push(t);
+    else {
+      laneItems[lane].push(iv);
+      placed.set(t.key, lane);
+    }
+  }
+  for (const t of hidden.sort(byStart)) {
+    const iv = span(t);
+    const last = overflow.at(-1);
+    if (last && iv.start < last.end) {
+      last.talks.push(t);
+      last.end = Math.max(last.end, iv.end);
+    } else overflow.push({ ...iv, talks: [t] });
+  }
+  return { placed, overflow };
 }
 
 const hh = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:00`;
@@ -87,7 +155,7 @@ const NIGHT_STRIPES =
  * Only the page scrolls vertically. The grid scrolls sideways when the rooms don't fit,
  * and the room header sticks below the app header, following the sideways scroll.
  */
-export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights, toolbarEnd }: ScheduleGridProps) {
+export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights, toolbarEnd, onOpenTalk }: ScheduleGridProps) {
   const { talks: allTalks, config } = useHalfnarp();
   const headerTop = useAppHeaderHeight();
   const headRef = useRef<HTMLDivElement>(null);
@@ -98,10 +166,16 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
   const dayNumbers = useMemo(() => new Map(conferenceDays(allTalks).map((d, i) => [d, i + 1])), [allTalks]);
 
   const layout = useMemo(() => {
-    const placed = talks.filter((t) => t.minuteOfDay !== null && t.day !== null);
+    const placed = talks.filter((t) => t.minuteOfDay !== null && t.day !== null && t.durationMin <= MAX_GRID_MIN);
     if (placed.length === 0) return null;
-    const rooms = [...new Set(placed.map((t) => t.roomKey ?? "?"))].sort((a, b) =>
-      (roomNames.get(a) ?? a).localeCompare(roomNames.get(b) ?? b, undefined, { numeric: true }),
+    // Stages first, then assembly stages, then the shared assembly and self-organized columns.
+    const rank = new Map<string, number>();
+    for (const t of placed) {
+      const r = t.roomKey ?? "?";
+      rank.set(r, Math.max(rank.get(r) ?? 0, KIND_ORDER[t.kind] + (r.startsWith("col:") ? 10 : 0)));
+    }
+    const rooms = [...rank.keys()].sort(
+      (a, b) => rank.get(a)! - rank.get(b)! || (roomNames.get(a) ?? a).localeCompare(roomNames.get(b) ?? b, undefined, { numeric: true }),
     );
     const days = [...new Set(placed.map((t) => t.day!))].sort();
     const multi = days.length > 1;
@@ -124,7 +198,22 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
       top += height;
       return seg;
     });
-    return { rooms, segments, multi, height: top };
+    // Lanes per column (the same on every day, so a column keeps its width); capped, the rest goes to "+N more".
+    const lanesOf = new Map<string, number>();
+    const placedIn = new Map<string, number>();
+    const overflowOf = new Map<string, { seg: DaySegment; block: Overflow }[]>();
+    for (const r of rooms) {
+      const inRoom = (seg: DaySegment) => seg.talks.filter((t) => (t.roomKey ?? "?") === r);
+      const n = Math.min(MAX_LANES, Math.max(1, ...segments.map((seg) => maxConcurrent(inRoom(seg)))));
+      lanesOf.set(r, n);
+      for (const seg of segments) {
+        const { placed, overflow } = assignLanes(inRoom(seg), n, isFocus);
+        for (const [key, lane] of placed) placedIn.set(key, lane);
+        if (overflow.length) overflowOf.set(r, [...(overflowOf.get(r) ?? []), ...overflow.map((block) => ({ seg, block }))]);
+      }
+    }
+    const width = new Map(rooms.map((r) => [r, Math.max(MIN_COL_PX, lanesOf.get(r)! * LANE_PX)]));
+    return { rooms, segments, multi, height: top, lanesOf, placedIn, overflowOf, width };
   }, [talks, roomNames, isFocus, dayNumbers]);
 
   // The "now" line: only while the current moment falls inside one of the shown days' hours.
@@ -142,7 +231,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
 
   if (!layout) return <p className="py-12 text-center text-muted-foreground">No talks scheduled.</p>;
 
-  const { rooms, segments, multi, height } = layout;
+  const { rooms, segments, multi, height, lanesOf, placedIn, overflowOf, width } = layout;
   const allBands = segments.flatMap((s) => s.bands);
   const shownKinds = new Set(highlights.filter((h) => h.on).map((h) => h.kind));
   const summaryOf = (kind: BandKind) => {
@@ -157,7 +246,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
     .filter((h) => h.onChange || h.summary);
   /** Pixel position of minute `m` of a segment's day. */
   const y = (seg: DaySegment, m: number) => seg.top + seg.head + PAD + (m - seg.from) * PX_PER_MIN;
-  const col = "min-w-48 flex-1 basis-0";
+  const col = "flex-1 basis-0";
 
   return (
     <div className="rounded-lg border bg-card/40">
@@ -189,7 +278,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           <div className="flex min-w-fit">
             <div className="w-14 shrink-0" />
             {rooms.map((r) => (
-              <div key={r} className={cn(col, "truncate border-l border-transparent px-2 py-2 text-sm font-semibold")}>
+              <div key={r} className={cn(col, "truncate border-l border-transparent px-2 py-2 text-sm font-semibold")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
                 {roomNames.get(r) ?? (r === "?" ? "No room" : r)}
               </div>
             ))}
@@ -274,23 +363,63 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           )}
           <div className="w-14 shrink-0" />
           {rooms.map((r) => (
-            <div key={r} className={cn(col, "relative border-l border-border/60")}>
+            <div key={r} className={cn(col, "relative border-l border-border/60")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
               {segments.flatMap((seg) =>
                 seg.talks
-                  .filter((t) => (t.roomKey ?? "?") === r)
+                  .filter((t) => (t.roomKey ?? "?") === r && placedIn.has(t.key))
                   .map((t) => {
                     const h = t.durationMin * PX_PER_MIN - 4;
+                    const { left, width: w } = laneBox(placedIn.get(t.key)!, lanesOf.get(r)!);
                     return (
-                      <div key={t.key} className="absolute right-1 left-1" style={{ top: y(seg, t.minuteOfDay!) + 2, height: h }}>
+                      <div key={t.key} className="absolute" style={{ top: y(seg, t.minuteOfDay!) + 2, height: h, left, width: w }}>
                         {renderTalk(t, h)}
                       </div>
                     );
                   }),
               )}
+              {(overflowOf.get(r) ?? []).map(({ seg, block }) => {
+                const h = (block.end - block.start) * PX_PER_MIN - 4;
+                const n = lanesOf.get(r)!;
+                const { left, width: w } = laneBox(n - 1, n);
+                return (
+                  <div key={`more-${seg.day}-${block.start}`} className="absolute" style={{ top: y(seg, block.start) + 2, height: h, left, width: w }}>
+                    <MoreBlock talks={block.talks} onOpen={onOpenTalk} timezone={config.timezone} />
+                  </div>
+                );
+              })}
             </div>
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Position of lane `lane` of `n`: equal shares of the column, 4px margin outside and between. */
+function laneBox(lane: number, n: number) {
+  return { left: `calc(${(lane / n) * 100}% + 4px)`, width: `calc(${100 / n}% - 8px)` };
+}
+
+/** The events that didn't get a lane: a scrollable list of titles, each opening its details. */
+function MoreBlock({ talks, onOpen, timezone }: { talks: Talk[]; onOpen: (t: Talk) => void; timezone: string }) {
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-dashed bg-muted/40 text-left">
+      <div className="shrink-0 px-2 pt-1.5 pb-1 text-xs font-semibold text-muted-foreground">+{talks.length} more</div>
+      <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-1">
+        {talks.map((t) => (
+          <li key={t.key}>
+            <button
+              type="button"
+              onClick={() => onOpen(t)}
+              className="flex w-full items-baseline gap-1.5 rounded px-1 py-0.5 text-left text-xs hover:bg-muted"
+              title={t.title}
+            >
+              <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{formatTime(t.start!, timezone)}</span>
+              <span className="truncate">{t.title}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -346,7 +475,7 @@ export function ScheduleBlock({ height, track, time, title, badges, selected, fa
         </span>
       </div>
       <div
-        className="shrink-0 overflow-hidden text-[13px] leading-[18px] font-semibold [display:-webkit-box] [-webkit-box-orient:vertical]"
+        className="shrink-0 overflow-hidden text-[13px] leading-[18px] font-semibold [overflow-wrap:anywhere] hyphens-auto [display:-webkit-box] [-webkit-box-orient:vertical]"
         style={{ WebkitLineClamp: titleLines }}
       >
         {title}

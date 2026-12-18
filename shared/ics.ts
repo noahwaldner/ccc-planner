@@ -101,8 +101,8 @@ export function eventsFromHalfnarp(raw: HalfnarpTalk[], picked: Set<string>, roo
     events.push({
       key: String(t.event_id),
       title: t.title,
-      description: [t.speaker_names ?? "", htmlToText(t.abstract ?? "")].filter(Boolean).join("\n\n"),
-      location: roomKey ? (rooms[roomKey] ?? t.room_name ?? roomKey) : null,
+      description: [t.speaker_names ?? "", htmlToText(t.abstract ?? ""), t.url ?? ""].filter(Boolean).join("\n\n"),
+      location: t.location ?? (roomKey ? (rooms[roomKey] ?? t.room_name ?? roomKey) : null),
       start,
       end: new Date(start.getTime() + durationMinutes(t.duration) * 60_000),
     });
