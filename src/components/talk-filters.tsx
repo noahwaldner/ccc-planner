@@ -61,8 +61,8 @@ export function useTalkFilters({
   /** Languages to show; empty = all. */
   const [languages, setLanguages] = useUrlState("lang", (raw) => (raw ?? "").split(",").filter((k) => known.langs.has(k)), asList);
   const [showUnselected, setShowUnselected] = usePreferenceFlag("unselected", preference, defaultShowUnselected);
-  /** Curated talks only (default), or also assembly events and self-organized sessions. */
-  const [showAll, setShowAll] = usePreferenceFlag("all", "showAllEvents", false);
+  /** All events (default), or only the curated talks. */
+  const [showAll, setShowAll] = usePreferenceFlag("all", "showAllEvents", true);
   const hasExtras = useMemo(() => talks.some((t) => t.kind !== "curated"), [talks]);
   /** The talks in scope for the curated/all switch; everything else filters within these. */
   const scope = useMemo(() => (showAll || !hasExtras ? talks : talks.filter((t) => t.kind === "curated")), [talks, showAll, hasExtras]);

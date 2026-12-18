@@ -52,8 +52,8 @@ halfnarp only has the curated talks. The same list also gets the hub's other eve
 | `sos` | `sos` | "Self-organized sessions", one track for all |
 
 Events without a stage share one schedule column per kind; overlapping events sit side by side. Events longer than
-12 hours (multi-day CTFs) only show in the list. Members switch between *Curated* and *All events* on Personal and
-Team (remembered per member, `?all=1` in the URL). Only halfnarp's own talks are sent to halfnarp. If the hub is
+12 hours (multi-day CTFs) only show in the list. Members switch between *All events* (the default) and *Curated* on
+Personal and Team (remembered per member, `?all=0` in the URL for Curated). Only halfnarp's own talks are sent to halfnarp. If the hub is
 down, the curated talks still load and the rest is retried after a minute.
 
 Set `forwardVotes` to `true` there to also send every member's picks to the upstream halfnarp (POST, then PUT), so they
