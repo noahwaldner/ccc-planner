@@ -10,11 +10,14 @@ export interface EventConfig {
   /** halfnarp endpoint the talk list is pulled from. */
   halfnarpUpstream: string;
   /**
-   * Optional: the hub's schedule.json and iCal feed of all events. With them, assembly events and
-   * self-organized sessions are listed next to the curated talks (members can switch between the two).
+   * Optional: the hub's schedule.json. Adds the events on assembly stages, and is needed for hubApi.
    */
   scheduleUpstream?: string;
-  icalUpstream?: string;
+  /**
+   * Optional: base URL of the hub API. With the HUB_API_TOKEN secret it adds all assembly events, self-organized
+   * sessions and lightning talks. Members switch between curated talks and all events.
+   */
+  hubApi?: string;
   /** Also send every member's picks to the official halfnarp, so they count for the real Fahrplan. */
   forwardVotes: boolean;
   /** halfnarp track_id -> name and color. Unknown ids show as "Track <id>". */
@@ -40,7 +43,7 @@ export function parseEvent(value: unknown): EventConfig {
   if (!/^https?:\/\//.test(value.halfnarpUpstream as string) || !URL.canParse(value.halfnarpUpstream as string)) {
     throw new Error(`"halfnarpUpstream" must be an http(s) URL`);
   }
-  for (const key of ["scheduleUpstream", "icalUpstream"]) {
+  for (const key of ["scheduleUpstream", "hubApi"]) {
     const v = value[key];
     if (v !== undefined && (typeof v !== "string" || !/^https?:\/\//.test(v) || !URL.canParse(v))) {
       throw new Error(`"${key}" must be an http(s) URL (or left out)`);

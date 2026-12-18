@@ -96,7 +96,12 @@ const SOS_COLOR = "#94a3b8";
 
 export function buildTracks(talks: Talk[], raw: HalfnarpTalk[], config: AppConfig): TrackInfo[] {
   const nameFromData = new Map<string, string>();
-  for (const t of raw) if (t.track_id != null && t.track_name) nameFromData.set(String(t.track_id), t.track_name);
+  const colorFromData = new Map<string, string>();
+  for (const t of raw) {
+    if (t.track_id == null) continue;
+    if (t.track_name) nameFromData.set(String(t.track_id), t.track_name);
+    if (t.track_color) colorFromData.set(String(t.track_id), t.track_color);
+  }
   const kindOf = new Map<string, TalkKind>();
   for (const t of talks) if (!kindOf.has(t.trackKey)) kindOf.set(t.trackKey, t.kind);
 
@@ -105,6 +110,7 @@ export function buildTracks(talks: Talk[], raw: HalfnarpTalk[], config: AppConfi
     const name = config.tracks[key]?.name ?? nameFromData.get(key) ?? (key === "other" ? "Other" : `Track ${key}`);
     const color =
       config.tracks[key]?.color ??
+      colorFromData.get(key) ??
       (key === SOS_TRACK.key ? SOS_COLOR : kind === "assembly" ? assemblyColor(key) : FALLBACK_COLORS[fallback++ % FALLBACK_COLORS.length]);
     return { key, name, color, kind };
   });

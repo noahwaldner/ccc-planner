@@ -23,9 +23,14 @@ export interface Env {
   EVENT_NAME: string;
   /** Original halfnarp endpoint the talk list is pulled from. */
   HALFNARP_UPSTREAM: string;
-  /** Hub schedule.json and iCal feed for assembly events and self-organized sessions (optional). */
+  /** Hub schedule.json and API base for assembly events and self-organized sessions (optional). */
   SCHEDULE_UPSTREAM?: string;
-  ICAL_UPSTREAM?: string;
+  HUB_API?: string;
+  /**
+   * Secret (optional): hub API token, scope `read_public` only. Without it, only the events on assembly
+   * stages from schedule.json are added. `wrangler secret put HUB_API_TOKEN`
+   */
+  HUB_API_TOKEN?: string;
   /** "true" to also POST/PUT every vote to the upstream halfnarp, so it counts for the real Fahrplan. */
   FORWARD_VOTES?: string;
   TRACKS?: AppConfig["tracks"];
@@ -34,7 +39,7 @@ export interface Env {
 }
 
 /** What the platform provides; the event settings are added by withEvent(). */
-export type PlatformEnv = Omit<Env, "EVENT_ID" | "EVENT_NAME" | "HALFNARP_UPSTREAM" | "SCHEDULE_UPSTREAM" | "ICAL_UPSTREAM" | "FORWARD_VOTES" | "TRACKS" | "ROOMS" | "TIMEZONE"> & {
+export type PlatformEnv = Omit<Env, "EVENT_ID" | "EVENT_NAME" | "HALFNARP_UPSTREAM" | "SCHEDULE_UPSTREAM" | "HUB_API" | "FORWARD_VOTES" | "TRACKS" | "ROOMS" | "TIMEZONE"> & {
   /** Optional override, e.g. to load test talks in development. */
   HALFNARP_UPSTREAM?: string;
 };
@@ -47,7 +52,7 @@ export function withEvent(env: PlatformEnv, event: EventConfig): Env {
     TIMEZONE: event.timezone,
     HALFNARP_UPSTREAM: env.HALFNARP_UPSTREAM || event.halfnarpUpstream,
     SCHEDULE_UPSTREAM: event.scheduleUpstream,
-    ICAL_UPSTREAM: event.icalUpstream,
+    HUB_API: event.hubApi,
     FORWARD_VOTES: String(event.forwardVotes),
     TRACKS: event.tracks,
     ROOMS: event.rooms,

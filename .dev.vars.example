@@ -1,3 +1,5 @@
 # Copy to .dev.vars for local development. In production use `wrangler secret put`.
 SESSION_SECRET=dev-only-change-me-0123456789abcdef
 ADMIN_PASSWORD=dev-admin-password-local
+# Optional: hub API token (scope read_public only) for assembly events and self-organized sessions.
+# HUB_API_TOKEN=

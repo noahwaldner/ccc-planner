@@ -4,7 +4,7 @@
   "timezone": "Europe/Berlin",
   "halfnarpUpstream": "https://halfnarp.events.ccc.de/-/talkpreferences",
   "scheduleUpstream": "https://api.events.ccc.de/congress/2026/schedule.json",
-  "icalUpstream": "https://api.events.ccc.de/congress/2026/ical/events/",
+  "hubApi": "https://api.events.ccc.de/congress/2026/",
   "forwardVotes": false,
   "tracks": {
     "53": {

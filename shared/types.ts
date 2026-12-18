@@ -7,6 +7,7 @@ export type TalkId = string | number;
 /**
  * Where an event comes from: the curated Fahrplan (halfnarp), an assembly, or a self-organized session.
  * Only the curated talks are in halfnarp; the others are merged in from the hub (see shared/extras.ts).
+ * Lightning talks and official events missing from halfnarp count as curated.
  */
 export type TalkKind = "curated" | "assembly" | "sos";
 
@@ -18,6 +19,8 @@ export interface HalfnarpTalk {
   language?: string | null;
   track_id?: number | string | null;
   track_name?: string | null;
+  /** Color of tracks config/event.json doesn't know (from the hub). */
+  track_color?: string | null;
   room_id?: number | string | null;
   room_name?: string | null;
   /** ISO 8601. "1970-01-01" (or missing) means "not scheduled yet". */

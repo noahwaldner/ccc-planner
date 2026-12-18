@@ -99,7 +99,7 @@ export async function loadTalkList(c: C): Promise<string | null> {
   const cache = (caches as unknown as { default: Cache }).default;
   // Keyed by all sources, so changing one in event.json doesn't serve a stale merge.
   const keyUrl = new URL(upstream);
-  keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.ICAL_UPSTREAM ?? ""].join("|"));
+  keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.HUB_API && c.env.HUB_API_TOKEN ? c.env.HUB_API : ""].join("|"));
   const cacheKey = new Request(keyUrl.toString(), { method: "GET" });
   const cached = await cache.match(cacheKey);
   if (cached) return cached.text();
@@ -135,7 +135,8 @@ async function talkMemoFor(c: C) {
     talkMemo = {
       talks,
       ids: new Set(talks.map((t) => String(t.event_id))),
-      curated: new Set(talks.filter((t) => (t.kind ?? "curated") === "curated").map((t) => String(t.event_id))),
+      // Straight from halfnarp = no `kind`; merged-in events (even curated-kind ones) aren't halfnarp's.
+      curated: new Set(talks.filter((t) => t.kind === undefined).map((t) => String(t.event_id))),
       until: Date.now() + TALKS_TTL_SECONDS * 1000,
     };
     return talkMemo;

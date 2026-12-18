@@ -47,6 +47,7 @@ const env = withEvent(
     SESSION_SECRET: config.sessionSecret,
     ADMIN_PASSWORD: config.adminPassword,
     HALFNARP_UPSTREAM: config.halfnarpUpstream,
+    HUB_API_TOKEN: process.env.HUB_API_TOKEN || undefined,
   },
   config.event,
 );

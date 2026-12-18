@@ -99,7 +99,7 @@
 			}
 		}
 	],
-	// Secrets (not in this file): SESSION_SECRET, ADMIN_PASSWORD. See docs/running.md.
+	// Secrets (not in this file): SESSION_SECRET, ADMIN_PASSWORD, optional HUB_API_TOKEN. See docs/running.md.
 	"observability": {
 		"enabled": true
 	}

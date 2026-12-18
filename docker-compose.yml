@@ -11,6 +11,7 @@ services:
       # Safe by default here: only Caddy below and proxies on this machine can reach the app.
       TRUST_PROXY: ${TRUST_PROXY:-true}
       HALFNARP_UPSTREAM: ${HALFNARP_UPSTREAM:-}
+      HUB_API_TOKEN: ${HUB_API_TOKEN:-}
     volumes:
       - data:/data
       - ${EVENT_FILE:-./config/event.json}:/app/config/event.json:ro
