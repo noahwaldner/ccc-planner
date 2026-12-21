@@ -100,9 +100,11 @@ export async function loadTalkList(c: C): Promise<string | null> {
 
 /** Response header on the cached list: "1" when it includes the hub API's events. */
 const HUB_HEADER = "x-ccc-planner-hub";
+/** Response header on the cached list: "0" when a configured source failed, so events may be missing. */
+const COMPLETE_HEADER = "x-ccc-planner-complete";
 
-/** The talk list plus whether the hub's events are in it. */
-async function loadTalkData(c: C): Promise<{ body: string; hub: boolean } | null> {
+/** The talk list, whether the hub's events are in it, and whether every configured source answered. */
+async function loadTalkData(c: C): Promise<{ body: string; hub: boolean; complete: boolean } | null> {
   const upstream = c.env.HALFNARP_UPSTREAM;
   const cache = (caches as unknown as { default: Cache }).default;
   // Keyed by all sources, so changing one in event.json doesn't serve a stale merge.
@@ -110,33 +112,44 @@ async function loadTalkData(c: C): Promise<{ body: string; hub: boolean } | null
   keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.HUB_API && c.env.HUB_API_TOKEN ? c.env.HUB_API : ""].join("|"));
   const cacheKey = new Request(keyUrl.toString(), { method: "GET" });
   const cached = await cache.match(cacheKey);
-  if (cached) return { body: await cached.text(), hub: cached.headers.get(HUB_HEADER) === "1" };
+  if (cached) {
+    return {
+      body: await cached.text(),
+      hub: cached.headers.get(HUB_HEADER) === "1",
+      complete: cached.headers.get(COMPLETE_HEADER) !== "0",
+    };
+  }
 
   const res = await fetch(upstream, { headers: { accept: "application/json" } });
   if (!res.ok) return null;
   let body = await res.text();
-  let ttl = TALKS_TTL_SECONDS;
   let hub = false;
+  let complete = false;
   try {
     const curated = JSON.parse(body) as HalfnarpTalk[];
     const extras = await loadExtras(c.env, new Set(curated.map((t) => String(t.event_id))));
     if (extras.talks.length) body = JSON.stringify([...curated, ...extras.talks]);
-    if (!extras.complete) ttl = PARTIAL_TTL_SECONDS;
     hub = extras.hub;
+    complete = extras.complete;
   } catch (err) {
     console.warn("couldn't add assembly events and self-organized sessions", err);
-    ttl = PARTIAL_TTL_SECONDS;
   }
+  const ttl = complete ? TALKS_TTL_SECONDS : PARTIAL_TTL_SECONDS;
   // The edge cache copy needs a public header, otherwise the Cache API refuses to store it.
   c.executionCtx.waitUntil(
     cache.put(
       cacheKey,
       new Response(body, {
-        headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}`, [HUB_HEADER]: hub ? "1" : "0" },
+        headers: {
+          "content-type": "application/json",
+          "cache-control": `public, max-age=${ttl}`,
+          [HUB_HEADER]: hub ? "1" : "0",
+          [COMPLETE_HEADER]: complete ? "1" : "0",
+        },
       }),
     ),
   );
-  return { body, hub };
+  return { body, hub, complete };
 }
 
 /** The parsed talk list, memoised per isolate. Null if it can't be loaded and nothing is memoised. */
@@ -419,12 +432,19 @@ calendar.get("/:file", async (c) => {
     .bind(hash, c.env.EVENT_ID)
     .first<{ id: string; talk_ids: string }>();
   if (!row) return c.text("This calendar doesn't exist (anymore).", 404);
-  const list = await loadTalkList(c);
+  const data = await loadTalkData(c);
   // An error keeps the copy calendar apps already have, instead of emptying it.
-  if (!list) return c.text("The talk list is unavailable right now.", 502);
+  if (!data) return c.text("The talk list is unavailable right now.", 502);
 
   const picked = new Set((JSON.parse(row.talk_ids) as TalkId[]).map(String));
-  const events = eventsFromHalfnarp(JSON.parse(list) as HalfnarpTalk[], picked, c.env.ROOMS ?? {});
+  const talks = JSON.parse(data.body) as HalfnarpTalk[];
+  // Same when a source failed and a pick is missing: calendar apps would delete that event. With every source up,
+  // a missing pick was withdrawn and should disappear.
+  if (!data.complete) {
+    const listed = new Set(talks.map((t) => String(t.event_id)));
+    if ([...picked].some((id) => !listed.has(id))) return c.text("Some picked talks can't be loaded right now.", 502);
+  }
+  const events = eventsFromHalfnarp(talks, picked, c.env.ROOMS ?? {});
   const ics = buildCalendar(events, { name: `${c.env.EVENT_NAME} · CCC Planner`, uidPrefix: row.id, eventId: c.env.EVENT_ID, refreshMinutes: 60 });
   return c.body(ics, 200, {
     "content-type": "text/calendar; charset=utf-8",
