@@ -62,6 +62,8 @@ const MAX_GRID_MIN = 12 * 60;
 const MAX_LANES = 3;
 const LANE_PX = 150;
 const MIN_COL_PX = 192;
+/** Width of the hour-label gutter left of the first room column. */
+const GUTTER_PX = 56;
 
 interface Interval {
   start: number;
@@ -213,7 +215,10 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
       }
     }
     const width = new Map(rooms.map((r) => [r, Math.max(MIN_COL_PX, lanesOf.get(r)! * LANE_PX)]));
-    return { rooms, segments, multi, height: top, lanesOf, placedIn, overflowOf, width };
+    // The header and body rows both get exactly this minimum width, so their columns share out the same space.
+    // (A content-based width like `min-w-fit` would let long, unwrapped room names widen only the header row.)
+    const rowWidth = GUTTER_PX + [...width.values()].reduce((sum, w) => sum + w, 0);
+    return { rooms, segments, multi, height: top, lanesOf, placedIn, overflowOf, width, rowWidth };
   }, [talks, roomNames, isFocus, dayNumbers]);
 
   // The "now" line: only while the current moment falls inside one of the shown days' hours.
@@ -231,7 +236,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
 
   if (!layout) return <p className="py-12 text-center text-muted-foreground">No talks scheduled.</p>;
 
-  const { rooms, segments, multi, height, lanesOf, placedIn, overflowOf, width } = layout;
+  const { rooms, segments, multi, height, lanesOf, placedIn, overflowOf, width, rowWidth } = layout;
   const allBands = segments.flatMap((s) => s.bands);
   const shownKinds = new Set(highlights.filter((h) => h.on).map((h) => h.kind));
   const summaryOf = (kind: BandKind) => {
@@ -275,8 +280,8 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           </div>
         )}
         <div ref={headRef} className="overflow-hidden">
-          <div className="flex min-w-fit">
-            <div className="w-14 shrink-0" />
+          <div className="flex" style={{ minWidth: rowWidth }}>
+            <div className="shrink-0" style={{ width: GUTTER_PX }} />
             {rooms.map((r) => (
               <div key={r} className={cn(col, "truncate border-l border-transparent px-2 py-2 text-sm font-semibold")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
                 {roomNames.get(r) ?? (r === "?" ? "No room" : r)}
@@ -292,7 +297,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
           if (headRef.current) headRef.current.scrollLeft = e.currentTarget.scrollLeft;
         }}
       >
-        <div className="relative flex min-w-fit" style={{ height }}>
+        <div className="relative flex" style={{ height, minWidth: rowWidth }}>
           {segments.map((seg) => {
             const hours = Array.from({ length: (seg.to - seg.from) / 60 + 1 }, (_, i) => seg.from + i * 60);
             return (
@@ -361,7 +366,7 @@ export function ScheduleGrid({ talks, roomNames, renderTalk, isFocus, highlights
               </div>
             </div>
           )}
-          <div className="w-14 shrink-0" />
+          <div className="shrink-0" style={{ width: GUTTER_PX }} />
           {rooms.map((r) => (
             <div key={r} className={cn(col, "relative border-l border-border/60")} style={{ minWidth: width.get(r), flexGrow: width.get(r)! / MIN_COL_PX }}>
               {segments.flatMap((seg) =>
