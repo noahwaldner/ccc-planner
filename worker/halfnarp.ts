@@ -4,7 +4,8 @@ import { cleanPreferences, favouriteSubset, type HalfnarpTalk, type Me, type Sha
 import { loginCode, shareHash } from "./auth";
 import { getSettings } from "./settings";
 import { type AppEnv, type C, type Env, NOW_SQL, readJson } from "./env";
-import { loadExtras } from "./extras";
+import { loadExtras, settle } from "./extras";
+import { type Built, type ListStore, serveList } from "./stale-cache";
 import { writeLimit } from "./session";
 
 /** Hard cap; a selection can't be larger than the talk list (~200 curated talks plus a few hundred other events). */
@@ -98,8 +99,14 @@ export async function loadTalkList(c: C): Promise<string | null> {
   return (await loadTalkData(c))?.body ?? null;
 }
 
-/** Response header on the cached list: "1" when it includes the hub API's events. */
+/** Response headers on the cached list: "1" when it includes the hub API's events; when it's outdated (epoch ms). */
 const HUB_HEADER = "x-ccc-planner-hub";
+const FRESH_HEADER = "x-ccc-planner-fresh-until";
+/**
+ * How long the edge cache keeps a list at all. Past its TTL it's still served (once) while a new one is built
+ * in the background, so a visitor only waits for the upstream crawl when a colo has no copy for this long.
+ */
+const STALE_TTL_SECONDS = 7 * 24 * 3600;
 
 /** The talk list plus whether the hub's events are in it. */
 async function loadTalkData(c: C): Promise<{ body: string; hub: boolean } | null> {
@@ -109,34 +116,83 @@ async function loadTalkData(c: C): Promise<{ body: string; hub: boolean } | null
   const keyUrl = new URL(upstream);
   keyUrl.searchParams.set("ccc-planner", [c.env.SCHEDULE_UPSTREAM ?? "", c.env.HUB_API && c.env.HUB_API_TOKEN ? c.env.HUB_API : ""].join("|"));
   const cacheKey = new Request(keyUrl.toString(), { method: "GET" });
-  const cached = await cache.match(cacheKey);
-  if (cached) return { body: await cached.text(), hub: cached.headers.get(HUB_HEADER) === "1" };
+  const store: ListStore = {
+    async get() {
+      const hit = await cache.match(cacheKey);
+      if (!hit) return null;
+      // Entries from before this header existed count as outdated: served, then rebuilt.
+      const freshUntil = Number(hit.headers.get(FRESH_HEADER) ?? 0) || 0;
+      return { body: await hit.text(), hub: hit.headers.get(HUB_HEADER) === "1", freshUntil };
+    },
+    // The edge cache copy needs a public header, otherwise the Cache API refuses to store it.
+    put: (entry) =>
+      cache.put(
+        cacheKey,
+        new Response(entry.body, {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": `public, max-age=${STALE_TTL_SECONDS}`,
+            [HUB_HEADER]: entry.hub ? "1" : "0",
+            [FRESH_HEADER]: String(entry.freshUntil),
+          },
+        }),
+      ),
+  };
+  const entry = await serveList({
+    key: cacheKey.url,
+    store,
+    build: () => buildTalkList(c.env),
+    waitUntil: (p) => c.executionCtx.waitUntil(p),
+    retrySeconds: PARTIAL_TTL_SECONDS,
+  });
+  return entry && { body: entry.body, hub: entry.hub };
+}
 
-  const res = await fetch(upstream, { headers: { accept: "application/json" } });
-  if (!res.ok) return null;
-  let body = await res.text();
-  let ttl = TALKS_TTL_SECONDS;
-  let hub = false;
-  try {
-    const curated = JSON.parse(body) as HalfnarpTalk[];
-    const extras = await loadExtras(c.env, new Set(curated.map((t) => String(t.event_id))));
-    if (extras.talks.length) body = JSON.stringify([...curated, ...extras.talks]);
-    if (!extras.complete) ttl = PARTIAL_TTL_SECONDS;
-    hub = extras.hub;
-  } catch (err) {
-    console.warn("couldn't add assembly events and self-organized sessions", err);
-    ttl = PARTIAL_TTL_SECONDS;
-  }
-  // The edge cache copy needs a public header, otherwise the Cache API refuses to store it.
-  c.executionCtx.waitUntil(
-    cache.put(
-      cacheKey,
-      new Response(body, {
-        headers: { "content-type": "application/json", "cache-control": `public, max-age=${ttl}`, [HUB_HEADER]: hub ? "1" : "0" },
-      }),
+/**
+ * Build the merged list from the upstreams: halfnarp, schedule.json and the hub API all at once. Null if
+ * halfnarp is down; if only an extra source is down, the rest with a short TTL (`complete: false`).
+ */
+async function buildTalkList(env: Env): Promise<Built> {
+  const curatedP = fetch(env.HALFNARP_UPSTREAM, { headers: { accept: "application/json" } }).then(async (res) => {
+    if (!res.ok) return null;
+    const body = await res.text();
+    let talks: HalfnarpTalk[] | null = null;
+    try {
+      talks = JSON.parse(body) as HalfnarpTalk[];
+    } catch {
+      // passed on as-is below, like before
+    }
+    return { body, talks };
+  });
+  // The extras don't need halfnarp's list until they're fetched; an empty set when it's down (result unused).
+  const extrasP = settle(
+    loadExtras(
+      env,
+      curatedP.then(
+        (r) => new Set((r?.talks ?? []).map((t) => String(t.event_id))),
+        () => new Set<string>(),
+      ),
     ),
   );
-  return { body, hub };
+
+  const curated = await curatedP.catch(() => null);
+  if (!curated) return null;
+  if (!curated.talks) {
+    console.warn("halfnarp sent no JSON list");
+    return { body: curated.body, hub: false, complete: false, ttlSeconds: PARTIAL_TTL_SECONDS };
+  }
+  const extras = await extrasP;
+  if (!extras.ok) {
+    console.warn("couldn't add assembly events and self-organized sessions", extras.error);
+    return { body: curated.body, hub: false, complete: false, ttlSeconds: PARTIAL_TTL_SECONDS };
+  }
+  const { talks, complete, hub } = extras.value;
+  return {
+    body: talks.length ? JSON.stringify([...curated.talks, ...talks]) : curated.body,
+    hub,
+    complete,
+    ttlSeconds: complete ? TALKS_TTL_SECONDS : PARTIAL_TTL_SECONDS,
+  };
 }
 
 /** The parsed talk list, memoised per isolate. Null if it can't be loaded and nothing is memoised. */
