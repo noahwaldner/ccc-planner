@@ -6,16 +6,34 @@
 /** Late-night talks (before this hour) belong to the previous conference day, like the original. */
 export const DAY_START_HOUR = 6;
 
+/**
+ * One formatter per (kind, timezone). Creating an Intl.DateTimeFormat is far slower than using one: building
+ * a new one per call made the first schedule render take ~0.4 s on a phone-speed CPU (~1,300 calls).
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatter(kind: "parts" | "time", timeZone: string): Intl.DateTimeFormat {
+  const key = `${kind}|${timeZone}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f =
+      kind === "parts"
+        ? new Intl.DateTimeFormat("en-CA", {
+            timeZone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          })
+        : new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" });
+    formatters.set(key, f);
+  }
+  return f;
+}
+
 function zonedParts(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
+  const parts = formatter("parts", timeZone).formatToParts(date);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   return { y: get("year"), m: get("month"), d: get("day"), hour: Number(get("hour")), minute: Number(get("minute")) };
 }
@@ -40,7 +58,7 @@ export function conferenceMinute(date: Date, timeZone: string): { day: string; m
 
 /** "HH:MM" in the conference timezone. */
 export function formatTime(date: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(date);
+  return formatter("time", timeZone).format(date);
 }
 
 export type BandKind = "overlap" | "free";

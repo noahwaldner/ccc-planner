@@ -49,6 +49,8 @@ const FALLBACK_COLORS = ["#f97316", "#84cc16", "#14b8a6", "#6366f1", "#d946ef", 
 /** Halfnarp abstracts can contain HTML. Render them as plain text only. */
 function stripHtml(html: string): string {
   if (!html) return "";
+  // No tags or entities: nothing to parse (most abstracts; a DOMParser per talk adds up over ~1,000 talks).
+  if (!/[<&]/.test(html)) return html.replace(/\s+/g, " ").trim();
   const doc = new DOMParser().parseFromString(html, "text/html");
   return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
 }
@@ -130,10 +132,10 @@ export function conferenceDays(talks: Talk[]): string[] {
   return [...new Set(talks.map((t) => t.day).filter((d): d is string => d !== null))].sort();
 }
 
+const dayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
 export function formatDay(day: string): string {
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
-    new Date(`${day}T12:00:00Z`),
-  );
+  return dayFormat.format(new Date(`${day}T12:00:00Z`));
 }
 
 export function matchesFilter(talk: Talk, query: string, trackName: string): boolean {
