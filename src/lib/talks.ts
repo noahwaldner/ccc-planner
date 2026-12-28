@@ -1,6 +1,7 @@
 import { durationMinutes, parseStart } from "@shared/ics";
 import { conferenceMinute } from "@shared/schedule";
 import { SOS_TRACK } from "@shared/extras";
+import { roomLabel, roomOf } from "@shared/room";
 import type { AppConfig, HalfnarpTalk, TalkId, TalkKind } from "@shared/types";
 
 export { conferenceMinute, formatTime } from "@shared/schedule";
@@ -62,8 +63,8 @@ export function normalizeTalks(raw: HalfnarpTalk[], config: AppConfig): Talk[] {
     let day: string | null = null;
     let minuteOfDay: number | null = null;
     if (start) ({ day, minuteOfDay } = conferenceMinute(start, config.timezone));
-    const roomKey = t.room_id == null || t.room_id === "room_unknown" ? null : String(t.room_id);
-    const roomName = roomKey ? (config.rooms[roomKey] ?? t.room_name ?? roomKey) : null;
+    const roomKey = roomOf(t).key;
+    const roomName = roomLabel(t, config.rooms);
     return {
       key: String(t.event_id),
       rawId: t.event_id,

@@ -3,6 +3,7 @@
  * No Worker or D1 access here, so it's covered by plain unit tests.
  */
 import { durationMinutes, htmlToText, parseStart } from "./ics";
+import { roomLabel } from "./room";
 import { conferenceMinute, findBands, formatTime, MIN_FREE_MIN } from "./schedule";
 import type { ApiConflict, ApiFreeSlot, ApiTalk, AppConfig, HalfnarpTalk, TeamPerson } from "./types";
 
@@ -25,7 +26,6 @@ export function toApiTalks(raw: HalfnarpTalk[], ctx: ScheduleContext, picked?: S
     const start = parseStart(t.start_time);
     const durationMin = durationMinutes(t.duration);
     const end = start ? new Date(start.getTime() + durationMin * 60_000) : null;
-    const roomKey = t.room_id == null || t.room_id === "room_unknown" ? null : String(t.room_id);
     const trackKey = t.track_id == null ? null : String(t.track_id);
     const key = String(t.event_id);
     const talk: ApiTalk = {
@@ -35,7 +35,7 @@ export function toApiTalks(raw: HalfnarpTalk[], ctx: ScheduleContext, picked?: S
       abstract: htmlToText(t.abstract ?? ""),
       language: (t.language ?? "").toLowerCase(),
       track: trackKey ? (ctx.tracks[trackKey]?.name ?? t.track_name ?? `Track ${trackKey}`) : null,
-      room: t.location ?? (roomKey ? (ctx.rooms[roomKey] ?? t.room_name ?? roomKey) : null),
+      room: t.location ?? roomLabel(t, ctx.rooms),
       day: start ? conferenceMinute(start, ctx.timezone).day : null,
       start: start?.toISOString() ?? null,
       end: end?.toISOString() ?? null,
