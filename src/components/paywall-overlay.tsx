@@ -1,6 +1,9 @@
+import type { SessionResponse } from "@shared/types";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { nextPaywall, type PaywallCheck, shouldCheckPaywall } from "@/lib/paywall";
+import { getSession, onSession } from "@/lib/session";
 
 export const PAYWALL_TEXT = "you reached the paywall, please provide a mate to the admin to remove it";
 const RECHECK_MS = 30_000;
@@ -9,33 +12,47 @@ const block = (e: Event) => e.preventDefault();
 
 /**
  * Covers the whole app for a member the admin has put behind the paywall. It can't be closed: no close
- * button, Escape and clicks outside do nothing. Only the admin can lift it; while shown, /api/me is
- * re-checked every 30 s so it disappears without a reload. Admin sessions never see it.
+ * button, Escape and clicks outside do nothing. Only the admin can switch it on or off; while a member
+ * session exists, /api/me is re-checked every 30 s, when the tab becomes visible or focused, and right
+ * after logging in, so both directions apply without a reload. Admin sessions are never checked.
  */
 export function PaywallOverlay() {
+  const [session, setSession] = useState<SessionResponse | null>(null);
   const [active, setActive] = useState(false);
 
+  // Reuse the session AccessGate already fetched (and its updates after login/logout).
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const session = await api.session().catch(() => null);
-      if (!session?.member || session.admin) return;
-      const me = await api.me().catch(() => null);
-      if (!cancelled && me?.paywall) setActive(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    const off = onSession(setSession);
+    void getSession().then(setSession);
+    return off;
   }, []);
 
   useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(async () => {
-      const me = await api.me().catch(() => null);
-      if (me && !me.paywall) setActive(false);
-    }, RECHECK_MS);
-    return () => window.clearInterval(id);
-  }, [active]);
+    if (!shouldCheckPaywall(session)) {
+      setActive(false);
+      return;
+    }
+    let alive = true;
+    const check = async () => {
+      if (document.visibilityState === "hidden") return;
+      const result: PaywallCheck = await api.me().then(
+        (me) => ({ ok: true, paywall: me.paywall }),
+        () => ({ ok: false }),
+      );
+      if (alive) setActive((prev) => nextPaywall(prev, session, result));
+    };
+    void check();
+    const id = window.setInterval(check, RECHECK_MS);
+    const onVisible = () => document.visibilityState === "visible" && void check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+    };
+  }, [session]);
 
   if (!active) return null;
   return (
