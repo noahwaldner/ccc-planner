@@ -55,6 +55,8 @@ export interface Me {
   updated_at: string;
   /** Their view settings; missing keys mean "use the default". */
   preferences: Preferences;
+  /** Set by the admin: the app is covered by a popup that only the admin can remove. */
+  paywall: boolean;
 }
 
 /**
@@ -136,6 +138,8 @@ export interface AdminMember {
   revoked_at: string | null;
   /** False if the member hid their picks from the Team view. */
   share_with_team: boolean;
+  /** Admin-only: the member sees the paywall popup until this is switched off. */
+  paywall: boolean;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;

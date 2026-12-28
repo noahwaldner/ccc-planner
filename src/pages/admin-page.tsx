@@ -1,5 +1,5 @@
 import type { AdminMember, AdminOverview, AppSettings } from "@shared/types";
-import { Ban, Check, Copy, Download, Eye, EyeOff, KeyRound, Loader2, LogOut, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
+import { Ban, Check, Copy, Download, Eye, EyeOff, KeyRound, Loader2, Lock, LogOut, MoreHorizontal, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Unlock, X } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { LoginCodeDialog } from "@/components/login-code-dialog";
@@ -496,6 +496,19 @@ function Members({ members, onChange }: { members: AdminMember[]; onChange: () =
                                 icon: <Eye />,
                                 onClick: () => act(() => adminApi.updateMember(m.id, { share_with_team: true }), `${m.name} is visible to the team again`),
                               },
+                          m.paywall
+                            ? {
+                                label: "Turn paywall off",
+                                hint: "removes their popup",
+                                icon: <Unlock />,
+                                onClick: () => act(() => adminApi.updateMember(m.id, { paywall: false }), `Paywall off for ${m.name}`),
+                              }
+                            : {
+                                label: "Turn paywall on",
+                                hint: "blocks the app with a popup",
+                                icon: <Lock />,
+                                onClick: () => act(() => adminApi.updateMember(m.id, { paywall: true }), `Paywall on for ${m.name}`),
+                              },
                           m.revoked_at
                             ? {
                                 label: "Unblock",
@@ -545,6 +558,11 @@ function MemberStatus({ member, className }: { member: AdminMember; className?: 
   return (
     <div className={cn("flex flex-wrap gap-1", className)}>
       {member.revoked_at ? <Badge variant="destructive">Blocked</Badge> : <Badge>Active</Badge>}
+      {member.paywall && (
+        <Badge variant="destructive" title="Sees the paywall popup until you turn it off">
+          Paywall 🧉
+        </Badge>
+      )}
       {!member.share_with_team && (
         <Badge variant="outline" title="Hides their picks from the Team view">
           Hidden

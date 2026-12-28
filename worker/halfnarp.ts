@@ -253,7 +253,7 @@ export const me = new Hono<AppEnv>();
 me.get("/", async (c) => {
   const user = c.get("user")!;
   const row = await c.env.DB.prepare(
-    "SELECT talk_ids, favourites, updated_at, share_hash, upstream_hash, share_with_team, preferences FROM users WHERE id = ?",
+    "SELECT talk_ids, favourites, updated_at, share_hash, upstream_hash, share_with_team, preferences, paywall FROM users WHERE id = ?",
   )
     .bind(user.id)
     .first<{
@@ -264,6 +264,7 @@ me.get("/", async (c) => {
       upstream_hash: string | null;
       share_with_team: number;
       preferences: string;
+      paywall: number;
     }>();
   if (!row) return c.json({ error: "not found" }, 404);
   // Members without a share id yet (new, or reset by the hardening migration) get one on first load.
@@ -284,6 +285,7 @@ me.get("/", async (c) => {
     favourite_ids: parseFavourites(row.favourites),
     updated_at: row.updated_at,
     preferences: parsePreferences(row.preferences),
+    paywall: row.paywall === 1,
   });
 });
 

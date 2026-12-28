@@ -76,6 +76,7 @@ export const api = {
       share_with_team: m.share_with_team ?? true,
       preferences: m.preferences ?? {},
       favourite_ids: m.favourite_ids ?? [],
+      paywall: m.paywall ?? false,
       settings: { teamVisibilityToggle: true, halfnarpLink: false, ...(m.settings as Partial<AppSettings> | undefined) },
     })),
   updateMe: (patch: { share_with_team: boolean }) => request<{ share_with_team: boolean }>("/api/me", send("PATCH", patch)),
@@ -104,7 +105,7 @@ export const adminApi = {
   members: () => request<AdminMember[]>("/api/admin/members"),
   addMember: (name: string) =>
     request<{ id: string; name: string; login_code: string }>("/api/admin/members", send("POST", { name })),
-  updateMember: (id: string, patch: { name?: string; revoked?: boolean; share_with_team?: boolean }) =>
+  updateMember: (id: string, patch: { name?: string; revoked?: boolean; share_with_team?: boolean; paywall?: boolean }) =>
     request<void>(`/api/admin/members/${id}`, send("PATCH", patch)),
   newCode: (id: string) => request<{ login_code: string }>(`/api/admin/members/${id}/new-code`, send("POST")),
   deleteMember: (id: string) => request<void>(`/api/admin/members/${id}`, send("DELETE")),
