@@ -11,7 +11,7 @@ const RECHECK_MS = 30_000;
 const block = (e: Event) => e.preventDefault();
 
 /**
- * Covers the whole app for a member the admin has put behind the paywall. It can't be closed: no close
+ * Shows a centered, blurred-backdrop popup over the app for a member the admin has put behind the paywall. It can't be closed: no close
  * button, Escape and clicks outside do nothing. Only the admin can switch it on or off; while a member
  * session exists, /api/me is re-checked every 30 s, when the tab becomes visible or focused, and right
  * after logging in, so both directions apply without a reload. Admin sessions are never checked.
@@ -58,18 +58,18 @@ export function PaywallOverlay() {
   return (
     <DialogPrimitive.Root open onOpenChange={() => {}}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[1000] bg-background/95 backdrop-blur-sm" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[1000] bg-background/30 backdrop-blur-md" />
         <DialogPrimitive.Content
           aria-modal="true"
           onEscapeKeyDown={block}
           onPointerDownOutside={block}
           onInteractOutside={block}
-          className="fixed inset-0 z-[1001] flex flex-col items-center justify-center gap-4 p-6 text-center outline-none"
+          className="fixed top-1/2 left-1/2 z-[1001] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-lg border bg-background p-6 text-center shadow-lg outline-none"
         >
           <div className="text-6xl" aria-hidden>
             🧉
           </div>
-          <DialogPrimitive.Title className="max-w-md text-lg font-semibold sm:text-xl">{PAYWALL_TEXT}</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="text-lg font-semibold">{PAYWALL_TEXT}</DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">Only the admin can remove the paywall.</DialogPrimitive.Description>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
