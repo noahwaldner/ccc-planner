@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { LOGGED_OUT, refreshSession, setSession } from "@/lib/session";
 
 type State =
   | { kind: "checking" }
@@ -42,11 +43,14 @@ export function AccessGate({ children }: { children: ReactNode }) {
           return setState({ kind: "locked", error: err instanceof Error ? err.message : String(err) });
         }
       }
-      const session = await api.session().catch(() => ({ member: false, admin: false, name: null }));
+      const session = await refreshSession();
       setState(session.member || session.admin ? { kind: "open" } : { kind: "locked" });
     };
     void check();
-    const onUnauthorized = () => setState({ kind: "locked", error: "You've been logged out. Enter your login code again." });
+    const onUnauthorized = () => {
+      setSession(LOGGED_OUT);
+      setState({ kind: "locked", error: "You've been logged out. Enter your login code again." });
+    };
     window.addEventListener("halfnarp:unauthorized", onUnauthorized);
     return () => window.removeEventListener("halfnarp:unauthorized", onUnauthorized);
   }, []);

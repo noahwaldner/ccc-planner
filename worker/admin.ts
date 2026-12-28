@@ -127,15 +127,16 @@ admin.patch("/settings", async (c) => {
 
 admin.get("/members", async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, name, login_key, json_array_length(talk_ids) AS picks, revoked_at, share_with_team, last_login_at, created_at, updated_at
+    `SELECT id, name, login_key, json_array_length(talk_ids) AS picks, revoked_at, share_with_team, paywall, last_login_at, created_at, updated_at
        FROM users WHERE event_id = ? ORDER BY name COLLATE NOCASE`,
   )
     .bind(c.env.EVENT_ID)
-    .all<Omit<AdminMember, "login_code" | "share_with_team"> & { login_key: string; share_with_team: number }>();
+    .all<Omit<AdminMember, "login_code" | "share_with_team" | "paywall"> & { login_key: string; share_with_team: number; paywall: number }>();
   const members = await Promise.all(
-    results.map(async ({ login_key, share_with_team, ...m }) => ({
+    results.map(async ({ login_key, share_with_team, paywall, ...m }) => ({
       ...m,
       share_with_team: share_with_team === 1,
+      paywall: paywall === 1,
       login_code: await loginCode(c.env.SESSION_SECRET, login_key),
     })),
   );
@@ -167,12 +168,15 @@ async function keyOf(c: C, id: string): Promise<string | null> {
   return row?.login_key ?? null;
 }
 
-/** PATCH {name?, revoked?, share_with_team?}: rename, block/unblock, show/hide in the Team view. */
+/** PATCH {name?, revoked?, share_with_team?, paywall?}: rename, block/unblock, show/hide in the Team view, paywall on/off. */
 admin.patch("/members/:id", async (c) => {
   const id = c.req.param("id");
   const key = await keyOf(c, id);
   if (!key) return c.json({ error: "not found" }, 404);
   const body = await readJson(c);
+  if (body?.paywall !== undefined && typeof body.paywall !== "boolean") {
+    return c.json({ error: "paywall must be a boolean" }, 400);
+  }
 
   if (body?.name !== undefined) {
     const name = parseLabel(body.name);
@@ -187,6 +191,11 @@ admin.patch("/members/:id", async (c) => {
   if (typeof body?.share_with_team === "boolean") {
     await c.env.DB.prepare("UPDATE users SET share_with_team = ? WHERE id = ?")
       .bind(body.share_with_team ? 1 : 0, id)
+      .run();
+  }
+  if (typeof body?.paywall === "boolean") {
+    await c.env.DB.prepare("UPDATE users SET paywall = ? WHERE id = ?")
+      .bind(body.paywall ? 1 : 0, id)
       .run();
   }
   if (typeof body?.revoked === "boolean") {

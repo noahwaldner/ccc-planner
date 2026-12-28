@@ -1,5 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { AccessGate } from "@/components/access-gate";
+import { PaywallOverlay } from "@/components/paywall-overlay";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HalfnarpProvider, type LoadState } from "@/hooks/use-halfnarp";
@@ -59,6 +60,7 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={150}>
       <Routes />
+      <PaywallOverlay />
       <Toaster position="bottom-center" offset={84} />
     </TooltipProvider>
   );
