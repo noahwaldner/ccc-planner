@@ -1,4 +1,5 @@
 import type { HalfnarpTalk } from "./types";
+import { roomLabel } from "./room";
 
 /** One calendar entry. Shared by the browser download and the live feed (/api/calendar/<id>.ics). */
 export interface IcsEvent {
@@ -97,12 +98,11 @@ export function eventsFromHalfnarp(raw: HalfnarpTalk[], picked: Set<string>, roo
     if (!picked.has(String(t.event_id))) continue;
     const start = parseStart(t.start_time);
     if (!start) continue;
-    const roomKey = t.room_id == null || t.room_id === "room_unknown" ? null : String(t.room_id);
     events.push({
       key: String(t.event_id),
       title: t.title,
       description: [t.speaker_names ?? "", htmlToText(t.abstract ?? ""), t.url ?? ""].filter(Boolean).join("\n\n"),
-      location: t.location ?? (roomKey ? (rooms[roomKey] ?? t.room_name ?? roomKey) : null),
+      location: t.location ?? roomLabel(t, rooms),
       start,
       end: new Date(start.getTime() + durationMinutes(t.duration) * 60_000),
     });

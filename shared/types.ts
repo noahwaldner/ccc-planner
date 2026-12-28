@@ -11,6 +11,15 @@ export type TalkId = string | number;
  */
 export type TalkKind = "curated" | "assembly" | "sos";
 
+/** Room object halfnarp sends in `room_id` for some talks. Only `id` and `name` are used. */
+export interface HalfnarpRoom {
+  id?: number | string | null;
+  /** Localised ({ en, de, ... }) or plain. */
+  name?: Record<string, string | null | undefined> | string | null;
+  description?: Record<string, string | null | undefined> | string | null;
+  [extra: string]: unknown;
+}
+
 export interface HalfnarpTalk {
   event_id: TalkId;
   title: string;
@@ -21,7 +30,8 @@ export interface HalfnarpTalk {
   track_name?: string | null;
   /** Color of tracks config/event.json doesn't know (from the hub). */
   track_color?: string | null;
-  room_id?: number | string | null;
+  /** A plain id, or (for some talks) the full room object. Read it with roomOf() from shared/room.ts. */
+  room_id?: number | string | HalfnarpRoom | null;
   room_name?: string | null;
   /** ISO 8601. "1970-01-01" (or missing) means "not scheduled yet". */
   start_time?: string | null;
